@@ -4,22 +4,49 @@ Jedna sieć aktora i jedna sieć krytyka na całą drużynę (drapieżniki albo 
 dokładany jest one-hot numeru agenta w drużynie. Warianty różnią się WYŁĄCZNIE wejściem krytyka:
 
   IPPO  – krytyk V(o_i): własna obserwacja agenta,
-  MAPPO – krytyk V(s):   stan globalny = konkatenacja obserwacji wszystkich agentów (CTDE).
+  MAPPO – krytyk V(s):   stan globalny (CTDE), --critic-state:
+            world – pozycje i prędkości wszystkich agentów + pozycje przeszkód (domyślnie),
+            obs   – konkatenacja obserwacji wszystkich agentów (tak trenowano w etapie 2).
+          Przy częściowej obserwowalności tylko `world` jest naprawdę stanem globalnym.
 
 Aktor w obu wariantach widzi tylko własną obserwację (zdecentralizowane wykonanie).
 
-Uczy się jedna drużyna, przeciwnik jest stały: polityka losowa albo zamrożony checkpoint.
-Plan projektu: (1) drapieżniki vs losowa ofiara, (2) ofiara vs zamrożone drapieżniki z (1).
+Tryby (--team):
+  predator | prey  uczy się jedna drużyna, przeciwnik stały: losowy albo zamrożony checkpoint
+                   (--opponent); plan etapu 2: drapieżniki vs losowa ofiara, potem ofiara vs nie.
+  both             self-play: każda drużyna ma własne sieci (ten sam algorytm), --schedule:
+      simultaneous   obie drużyny aktualizowane w każdej iteracji na tych samych danych,
+      alternating    na zmianę – jedna się uczy, druga gra zamrożoną (najświeższą) polityką;
+                     zmiana co --switch-every kroków, a przy --switch-every 0 – gdy ucząca się
+                     drużyna wygrywa ≥ --switch-win epizodów (średnia z --switch-window iteracji;
+                     wygrana drapieżników = złapanie), z ograniczeniem --min/--max-phase-steps.
+
+Częściowa obserwowalność: --num-agent-neighbors k (agent widzi tylko k najbliższych agentów),
+--num-landmark-neighbors k (k najbliższych przeszkód); 0 = pełna obserwowalność.
 
 Przykłady:
     # nowy trening drapieżników (MAPPO) przeciw losowej ofierze
     python ppo.py --team predator --algo mappo --seed 0 --total-steps 3000000
+
+    # to samo, ale każdy agent widzi tylko jednego, najbliższego agenta
+    python ppo.py --team predator --algo mappo --num-agent-neighbors 1
 
     # kontynuacja przerwanego treningu (albo wydłużenie: podaj większe --total-steps)
     python ppo.py --resume runs/predator_mappo_adv3_spd1.0_s0 --total-steps 5000000
 
     # trening ofiary przeciw zamrożonym drapieżnikom
     python ppo.py --team prey --algo mappo --opponent runs/predator_mappo_adv3_spd1.0_s0/final.pt
+
+    # self-play: równocześnie / na zmianę co 500 tys. kroków / na zmianę wg odsetka wygranych
+    python ppo.py --team both --schedule simultaneous --algo mappo --total-steps 15e6
+    python ppo.py --team both --schedule alternating --switch-every 500000 --algo ippo
+    python ppo.py --team both --schedule alternating --switch-every 0 --switch-win 0.6
+
+    # self-play naprzemienny, ale od modeli etapu 2 zamiast od zera (kolejna iteracja:
+    # najpierw drapieżniki uczą się przeciw ofierze, która nauczyła się od nich uciekać)
+    python ppo.py --team both --schedule alternating --algo mappo \\
+        --init-pred models/predator_mappo_adv3_spd1.0_s1 \\
+        --init-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
 
 Ctrl+C (albo SIGTERM) zapisuje checkpoint `latest.pt` i kończy program – trening można potem
 wznowić przez --resume.
@@ -32,7 +59,7 @@ import csv
 import json
 import signal
 import time
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -42,26 +69,47 @@ from torch.distributions import Categorical
 
 from tag_utils import make_env, random_policy, run_episode
 
-ENV_KEYS = ("num_adversaries", "num_good", "num_obstacles", "max_cycles", "prey_speed")
+TEAMS = ("predator", "prey")
+ENV_KEYS = ("num_adversaries", "num_good", "num_obstacles", "max_cycles", "prey_speed",
+            "num_agent_neighbors", "num_landmark_neighbors")
+STAT_KEYS = ("pg_loss", "v_loss", "entropy", "approx_kl", "clipfrac", "explained_var")
+EVAL_KEYS = ("adv_return", "prey_return", "collisions", "caught", "first_catch", "mean_min_dist",
+             "out_steps")
 EVAL_SEED0 = 10_000            # te same seedy co w baseline_eval.py -> porównywalne wyniki
 TRAIN_SEED0 = 1_000_000_000    # seedy resetów w treningu: rozłączne z ewaluacyjnymi
+RESUMABLE_OVERRIDES = ("total_steps", "eval_every", "eval_episodes", "save_every",
+                       "snapshot_every", "threads")
 
 
 @dataclass
 class Config:
     # co i jak uczymy
-    team: str = "predator"            # predator | prey
+    team: str = "predator"            # predator | prey | both (self-play)
     algo: str = "mappo"  # ippo | mappo
     opponent: str = "random"          # random | ścieżka do checkpointu (.pt) lub katalogu runu
     seed: int = 0
     total_steps: int = 3_000_000      # kroki środowiska (jeden krok = ruch wszystkich agentów)
+    # self-play (team == both)
+    schedule: str = "simultaneous"    # simultaneous | alternating
+    switch_every: int = 500_000       # alternating: kroków na fazę; 0 = zmiana wg odsetka wygranych
+    switch_win: float = 0.6
+    switch_window: int = 5            # iteracji (po ~80 epizodów)
+    min_phase_steps: int = 200_000
+    max_phase_steps: int = 2_000_000
+    ref_pred: str = ""                # stali przeciwnicy w ewaluacji okresowej self-play
+    ref_prey: str = ""
+    init_pred: str = ""               # start z checkpointu (aktor + krytyk) zamiast od zera
+    init_prey: str = ""
     # środowisko
     num_adversaries: int = 3
     num_good: int = 1
     num_obstacles: int = 2
     max_cycles: int = 25
     prey_speed: float = 1.0
+    num_agent_neighbors: int = 0      # 0 = pełna obserwowalność
+    num_landmark_neighbors: int = 0
     # PPO
+    critic_state: str = "world"       # MAPPO: world | obs
     n_envs: int = 16
     rollout_len: int = 125            # kroków na środowisko na iterację (5 epizodów po 25)
     lr: float = 5e-4
@@ -85,6 +133,11 @@ class Config:
 
     def env_kwargs(self):
         return {k: getattr(self, k) for k in ENV_KEYS}
+
+
+def load_config(saved: dict) -> Config:
+    # checkpointy etapu 2 nie mają pola critic_state, a ich MAPPO uczył się na konkatenacji obserwacji
+    return Config(**{"critic_state": "obs", **saved})
 
 
 # ----------------------------------------------------------------------------- pomocnicze
@@ -155,18 +208,34 @@ def critic_input(algo, team_obs, state):
 # ----------------------------------------------------------------------------- zamrożona polityka
 
 class TeamPolicy:
-    """Wczytana z checkpointu polityka drużyny (tylko aktor) – do ewaluacji i jako przeciwnik."""
+    """Wczytana z checkpointu polityka drużyny (tylko aktor) – do ewaluacji i jako przeciwnik.
 
-    def __init__(self, ckpt_path):
+    Checkpoint self-play zawiera obie drużyny – wtedy `team` wybiera, którą wczytać."""
+
+    def __init__(self, ckpt_path, team=None):
         self.path = str(resolve_ckpt(ckpt_path))
         ck = torch.load(self.path, map_location="cpu", weights_only=False)
-        self.cfg = Config(**ck["config"])
+        cfg = load_config(ck["config"])
+        nets = ck.get("teams") or {cfg.team: ck}      # etap 2: sieci na najwyższym poziomie
+        team = team or cfg.team
+        if team not in nets:
+            raise ValueError(f"{self.path}: brak polityki drużyny {team} (jest: {', '.join(nets)})")
+        net = nets[team]
+        self.cfg = replace(cfg, team=team)
         self.team = self.cfg.team
-        self.n_team, self.obs_dim = ck["n_team"], ck["obs_dim"]
+        self.selfplay = cfg.team == "both"
+        self.n_team, self.obs_dim = net["n_team"], net["obs_dim"]
         self.env_steps = ck["env_steps"]
-        self.actor = Actor(self.obs_dim, self.n_team, ck["n_actions"], self.cfg.hidden)
-        self.actor.load_state_dict(ck["actor"])
+        self.actor = Actor(self.obs_dim, self.n_team, net["n_actions"], self.cfg.hidden)
+        self.actor.load_state_dict(net["actor"])
         self.actor.eval()
+
+    @classmethod
+    def from_actor(cls, actor, n_team, obs_dim):
+        """Opakowanie bieżącego, trenowanego aktora – do ewaluacji okresowej."""
+        pol = cls.__new__(cls)
+        pol.actor, pol.n_team, pol.obs_dim = actor, n_team, obs_dim
+        return pol
 
     @torch.no_grad()
     def act_batch(self, team_obs, greedy=False):
@@ -193,12 +262,40 @@ class TeamPolicy:
         return fn
 
 
-def policy_fns(team, team_fn, opp_fn):
-    """Zwraca (adv_policy, prey_policy) dla run_episode."""
-    return (team_fn, opp_fn) if team == "predator" else (opp_fn, team_fn)
+def frozen_policy(path, team, cfg: Config):
+    """Zamrożona polityka drużyny `team`; konfiguracja środowiska musi być taka jak w treningu,
+    bo liczba agentów czy obserwowalność zmieniają znaczenie wejść sieci."""
+    pol = TeamPolicy(path, team)
+    if pol.cfg.env_kwargs() != cfg.env_kwargs():
+        raise ValueError(f"{path}: inna konfiguracja środowiska: {pol.cfg.env_kwargs()}")
+    return pol
 
 
 # ----------------------------------------------------------------------------- trener
+
+class TeamLearner:
+    """Sieci uczącej się drużyny: aktor, krytyk i ich wspólny optymalizator."""
+
+    def __init__(self, cfg: Config, obs_dim, n_team, n_actions, critic_dim):
+        self.obs_dim, self.K, self.n_actions = obs_dim, n_team, n_actions
+        self.actor_dim, self.critic_dim = obs_dim + n_team, critic_dim
+        self.actor = Actor(obs_dim, n_team, n_actions, cfg.hidden)
+        self.critic = Critic(critic_dim, cfg.hidden)
+        self.params = list(self.actor.parameters()) + list(self.critic.parameters())
+        self.optim = torch.optim.Adam(self.params, lr=cfg.lr, eps=1e-5)
+
+    def state(self):
+        return dict(actor=self.actor.state_dict(), critic=self.critic.state_dict(),
+                    optim=self.optim.state_dict(), n_team=self.K, obs_dim=self.obs_dim,
+                    n_actions=self.n_actions)
+
+    def load(self, saved, lr):
+        self.actor.load_state_dict(saved["actor"])
+        self.critic.load_state_dict(saved["critic"])
+        self.optim.load_state_dict(saved["optim"])
+        for g in self.optim.param_groups:
+            g["lr"] = lr
+
 
 class Trainer:
     def __init__(self, cfg: Config, resume_ckpt=None):
@@ -210,33 +307,52 @@ class Trainer:
         self.envs = [make_env(**cfg.env_kwargs()) for _ in range(cfg.n_envs)]
         env0 = self.envs[0]
         self.agents = list(env0.possible_agents)
-        self.team = team_agents(self.agents, cfg.team)
-        self.opp = team_agents(self.agents, other_team(cfg.team))
-        self.K = len(self.team)
-        self.obs_dim = env0.observation_space(self.team[0]).shape[0]
-        self.n_actions = env0.action_space(self.team[0]).n
-        self.state_dim = sum(env0.observation_space(a).shape[0] for a in self.agents)
-        critic_dim = (self.obs_dim if cfg.algo == "ippo" else self.state_dim) + self.K
+        self.names = {t: team_agents(self.agents, t) for t in TEAMS}
+        self.n_actions = env0.action_space(self.agents[0]).n
+        world = env0.unwrapped.world
+        if cfg.critic_state == "world":
+            self.state_dim = 4 * len(world.agents) + 2 * len(world.landmarks)
+        else:
+            self.state_dim = sum(env0.observation_space(a).shape[0] for a in self.agents)
 
-        self.actor = Actor(self.obs_dim, self.K, self.n_actions, cfg.hidden)
-        self.critic = Critic(critic_dim, cfg.hidden)
-        self.optim = torch.optim.Adam(
-            list(self.actor.parameters()) + list(self.critic.parameters()), lr=cfg.lr, eps=1e-5)
+        self.learners = {}
+        for team in (TEAMS if cfg.team == "both" else (cfg.team,)):
+            obs_dim = env0.observation_space(self.names[team][0]).shape[0]
+            K = len(self.names[team])
+            critic_dim = (obs_dim if cfg.algo == "ippo" else self.state_dim) + K
+            self.learners[team] = TeamLearner(cfg, obs_dim, K, self.n_actions, critic_dim)
 
-        # przeciwnik
-        self.opp_policy = None
-        if cfg.opponent != "random":
-            self.opp_policy = TeamPolicy(cfg.opponent)
-            oc = self.opp_policy.cfg
-            if oc.team != other_team(cfg.team):
-                raise ValueError(f"przeciwnik {cfg.opponent} trenował drużynę {oc.team}")
-            if oc.env_kwargs() != cfg.env_kwargs():
-                raise ValueError(f"inna konfiguracja środowiska przeciwnika: {oc.env_kwargs()}")
+        # drużyna bez własnych sieci gra polityką stałą: None = losowa
+        self.fixed = {}
+        if cfg.team != "both":
+            opp = other_team(cfg.team)
+            self.fixed[opp] = None if cfg.opponent == "random" else frozen_policy(
+                cfg.opponent, opp, cfg)
+        self.refs = {team: frozen_policy(path, team, cfg)
+                     for team, path in (("predator", cfg.ref_pred), ("prey", cfg.ref_prey)) if path}
 
         self.iteration, self.env_steps, self.resets = 0, 0, 0
         self.best_eval = -np.inf
+        self.phase_team, self.phase_idx, self.phase_start = "predator", 0, 0
+        self.phase_catch: list[float] = []
         self.rng = np.random.default_rng(cfg.seed)
         torch.manual_seed(cfg.seed)
+        if resume_ckpt is None:
+            for team, path in (("predator", cfg.init_pred), ("prey", cfg.init_prey)):
+                if not path:
+                    continue
+                ck = torch.load(path, map_location="cpu", weights_only=False)
+                init_cfg = load_config(ck["config"])
+                # krytyk musi mieć to samo wejście: ten sam algorytm, stan globalny i środowisko
+                if (init_cfg.algo, init_cfg.critic_state, init_cfg.env_kwargs()) != (
+                        cfg.algo, cfg.critic_state, cfg.env_kwargs()):
+                    raise ValueError(f"{path}: {init_cfg.algo}, critic_state="
+                                     f"{init_cfg.critic_state}, {init_cfg.env_kwargs()} – nie pasuje "
+                                     f"do treningu ({cfg.algo}, critic_state={cfg.critic_state})")
+                net = (ck.get("teams") or {init_cfg.team: ck})[team]
+                self.learners[team].actor.load_state_dict(net["actor"])
+                self.learners[team].critic.load_state_dict(net["critic"])
+                print(f"{team}: start z {path} ({ck['env_steps']:,} kroków treningu)")
         if resume_ckpt is not None:
             self._load(resume_ckpt)
 
@@ -246,12 +362,13 @@ class Trainer:
 
     # ---------------------------------------------------------------- checkpointy
     def _state(self):
-        return dict(config=asdict(self.cfg), actor=self.actor.state_dict(),
-                    critic=self.critic.state_dict(), optim=self.optim.state_dict(),
+        return dict(config=asdict(self.cfg),
+                    teams={team: learner.state() for team, learner in self.learners.items()},
                     iteration=self.iteration, env_steps=self.env_steps, resets=self.resets,
-                    best_eval=self.best_eval, n_team=self.K, obs_dim=self.obs_dim,
-                    n_actions=self.n_actions, np_rng=self.rng.bit_generator.state,
-                    torch_rng=torch.get_rng_state())
+                    best_eval=self.best_eval,
+                    phase=dict(team=self.phase_team, idx=self.phase_idx, start=self.phase_start,
+                               catch=self.phase_catch),
+                    np_rng=self.rng.bit_generator.state, torch_rng=torch.get_rng_state())
 
     def save(self, name):
         tmp = self.run_dir / (name + ".tmp")
@@ -260,23 +377,26 @@ class Trainer:
 
     def _load(self, path):
         ck = torch.load(path, map_location="cpu", weights_only=False)
-        self.actor.load_state_dict(ck["actor"])
-        self.critic.load_state_dict(ck["critic"])
-        self.optim.load_state_dict(ck["optim"])
-        for g in self.optim.param_groups:
-            g["lr"] = self.cfg.lr
+        nets = ck.get("teams") or {self.cfg.team: ck}
+        for team, learner in self.learners.items():
+            learner.load(nets[team], self.cfg.lr)
         self.iteration, self.env_steps = ck["iteration"], ck["env_steps"]
         self.resets, self.best_eval = ck["resets"], ck["best_eval"]
+        if "phase" in ck:
+            ph = ck["phase"]
+            self.phase_team, self.phase_idx, self.phase_start = ph["team"], ph["idx"], ph["start"]
+            self.phase_catch = ph["catch"]
         self.rng.bit_generator.state = ck["np_rng"]
         torch.set_rng_state(ck["torch_rng"])
         # usuń z logów wiersze zapisane po tym checkpoincie (np. po twardym przerwaniu)
-        for log in ("log.csv", "eval.csv"):
+        for log, step_key in (("log.csv", "env_steps"), ("eval.csv", "env_steps"),
+                              ("phases.csv", "end_steps")):
             p = self.run_dir / log
             if p.exists():
                 with open(p) as f:
                     rows = list(csv.DictReader(f))
                 if rows:
-                    keep = [r for r in rows if int(r["env_steps"]) <= self.env_steps]
+                    keep = [r for r in rows if int(r[step_key]) <= self.env_steps]
                     with open(p, "w", newline="") as f:
                         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
                         w.writeheader()
@@ -286,7 +406,8 @@ class Trainer:
     def _on_signal(self, signum, frame):
         if self.stop_requested:          # drugi Ctrl+C – wyjdź od razu
             raise KeyboardInterrupt
-        print("\nprzerwanie – zapisuję checkpoint po bieżącej iteracji (ponowny Ctrl+C = wyjście)")
+        print("\nprzerwanie – zapisuję checkpoint po bieżącej iteracji (ponowny Ctrl+C = wyjście)",
+              flush=True)
         self.stop_requested = True
 
     # ---------------------------------------------------------------- środowisko
@@ -298,89 +419,108 @@ class Trainer:
     def _team_obs(self, obs_list, names):
         return np.stack([np.stack([o[a] for a in names]) for o in obs_list]).astype(np.float32)
 
-    def _state_vec(self, obs_list):
-        return np.stack([np.concatenate([o[a] for a in self.agents]) for o in obs_list]).astype(
-            np.float32)
-
-    def _inputs(self, obs_list):
-        tobs = self._team_obs(obs_list, self.team)
-        return actor_input(tobs), critic_input(self.cfg.algo, tobs, self._state_vec(obs_list))
+    def _global_state(self, env, obs):
+        if self.cfg.critic_state == "obs":
+            return np.concatenate([obs[a] for a in self.agents]).astype(np.float32)
+        world = env.unwrapped.world
+        parts = [np.concatenate([a.state.p_pos, a.state.p_vel]) for a in world.agents]
+        parts += [lm.state.p_pos for lm in world.landmarks]
+        return np.concatenate(parts).astype(np.float32)
 
     @torch.no_grad()
-    def _value(self, c_in):
-        return self.critic(torch.as_tensor(c_in)).numpy()
-
-    def _opp_actions(self, obs_list):
-        n, k = len(obs_list), len(self.opp)
-        if self.opp_policy is None:
-            return self.rng.integers(self.n_actions, size=(n, k))
-        return self.opp_policy.act_batch(self._team_obs(obs_list, self.opp))
+    def _value(self, team, c_in):
+        return self.learners[team].critic(torch.as_tensor(c_in)).numpy()
 
     # ---------------------------------------------------------------- zbieranie danych
-    def collect(self, obs_list, ep_stats):
-        c, T, N, K = self.cfg, self.cfg.rollout_len, self.cfg.n_envs, self.K
-        a_in, c_in = self._inputs(obs_list)
-        buf = {k: np.zeros((T, N, K) + s, np.float32) for k, s in
-               [("a_in", a_in.shape[2:]), ("c_in", c_in.shape[2:]), ("act", ()), ("logp", ()),
-                ("val", ()), ("rew", ()), ("done", ()), ("final_val", ())]}
+    def collect(self, obs_list, state_list, running, finished, updating):
+        """Rollout T kroków w N środowiskach; bufory (T, N, K, ...) dla drużyn z `updating`."""
+        c, T, N = self.cfg, self.cfg.rollout_len, self.cfg.n_envs
+        buf = {}
+        for team in updating:
+            learner = self.learners[team]
+            buf[team] = {k: np.zeros((T, N, learner.K) + s, np.float32) for k, s in
+                         [("a_in", (learner.actor_dim,)), ("c_in", (learner.critic_dim,)),
+                          ("act", ()), ("logp", ()), ("val", ()), ("rew", ()), ("done", ()),
+                          ("final_val", ())]}
+        pred0 = self.names["predator"][0]
 
         for t in range(T):
-            a_in, c_in = self._inputs(obs_list)
-            with torch.no_grad():
-                dist = Categorical(logits=self.actor(torch.as_tensor(a_in)))
-                act = dist.sample()
-                logp = dist.log_prob(act).numpy()
-            act = act.numpy()
-            val = self._value(c_in)
-            opp_act = self._opp_actions(obs_list)
+            states = np.stack(state_list)
+            actions = [{} for _ in range(N)]
+            for team, names in self.names.items():
+                tobs = self._team_obs(obs_list, names)
+                if team in self.learners:
+                    a_in = actor_input(tobs)
+                    with torch.no_grad():
+                        dist = Categorical(logits=self.learners[team].actor(torch.as_tensor(a_in)))
+                        act = dist.sample()
+                        logp = dist.log_prob(act).numpy()
+                    act = act.numpy()
+                    if team in updating:
+                        c_in = critic_input(c.algo, tobs, states)
+                        b = buf[team]
+                        b["a_in"][t], b["c_in"][t], b["act"][t], b["logp"][t] = a_in, c_in, act, logp
+                        b["val"][t] = self._value(team, c_in)
+                elif self.fixed[team] is None:
+                    act = self.rng.integers(self.n_actions, size=(N, len(names)))
+                else:
+                    act = self.fixed[team].act_batch(tobs)
+                for i in range(N):
+                    actions[i].update({a: int(act[i, j]) for j, a in enumerate(names)})
 
-            final_obs, final_idx = [], []
+            final_obs, final_states, final_idx = [], [], []
             for i, env in enumerate(self.envs):
-                actions = {a: int(act[i, j]) for j, a in enumerate(self.team)}
-                actions.update({a: int(opp_act[i, j]) for j, a in enumerate(self.opp)})
-                obs, rew, term, trunc, _ = env.step(actions)
-                r = np.array([rew[a] for a in self.team], np.float32)
-                buf["rew"][t, i] = r * c.reward_scale
-                ep_stats["ret"][i] += r[0] if c.team == "predator" else r.sum()
-                ep_stats["coll"][i] += rew[self.agents[0]] / 10.0   # adversary_0: 10 / kolizja
-                if not env.agents:                                   # koniec epizodu
+                obs, rew, term, trunc, _ = env.step(actions[i])
+                for team in updating:
+                    r = np.array([rew[a] for a in self.names[team]], np.float32)
+                    buf[team]["rew"][t, i] = r * c.reward_scale
+                running["pred_ret"][i] += rew[pred0]
+                running["prey_ret"][i] += sum(rew[a] for a in self.names["prey"])
+                running["coll"][i] += rew[pred0] / 10.0           # adversary_0: 10 / kolizja
+                if not env.agents:                                 # koniec epizodu
                     terminal = any(term.values())
-                    buf["done"][t, i] = 1.0
-                    if not terminal:                                 # obcięcie czasem -> bootstrap
+                    for team in updating:
+                        buf[team]["done"][t, i] = 1.0
+                    if not terminal:                               # obcięcie czasem -> bootstrap
                         final_obs.append(obs)
+                        final_states.append(self._global_state(env, obs))
                         final_idx.append(i)
-                    ep_stats["done_ret"].append(ep_stats["ret"][i])
-                    ep_stats["done_coll"].append(ep_stats["coll"][i])
-                    ep_stats["ret"][i] = ep_stats["coll"][i] = 0.0
+                    for k in running:
+                        finished[k].append(running[k][i])
+                        running[k][i] = 0.0
                     obs = self._reset(i)
                 obs_list[i] = obs
+                state_list[i] = self._global_state(env, obs)
             if final_obs:
-                _, fc_in = self._inputs(final_obs)
-                buf["final_val"][t, final_idx] = self._value(fc_in)
-
-            buf["a_in"][t], buf["c_in"][t] = a_in, c_in
-            buf["act"][t], buf["logp"][t], buf["val"][t] = act, logp, val
+                for team in updating:
+                    fc_in = critic_input(c.algo, self._team_obs(final_obs, self.names[team]),
+                                         np.stack(final_states))
+                    buf[team]["final_val"][t, final_idx] = self._value(team, fc_in)
 
         self.env_steps += T * N
-        _, c_in = self._inputs(obs_list)
-        last_val = self._value(c_in)
+        states = np.stack(state_list)
+        for team in updating:
+            b = buf[team]
+            last_val = self._value(
+                team, critic_input(c.algo, self._team_obs(obs_list, self.names[team]), states))
 
-        # GAE(λ); na końcu epizodu wartość następnego stanu = V(stan końcowy) (0, gdy terminal)
-        adv = np.zeros((T, N, K), np.float32)
-        gae = np.zeros((N, K), np.float32)
-        for t in reversed(range(T)):
-            next_val = last_val if t == T - 1 else buf["val"][t + 1]
-            done = buf["done"][t]
-            next_val = np.where(done > 0, buf["final_val"][t], next_val)
-            delta = buf["rew"][t] + c.gamma * next_val - buf["val"][t]
-            gae = delta + c.gamma * c.gae_lambda * (1.0 - done) * gae
-            adv[t] = gae
-        buf["adv"], buf["ret"] = adv, adv + buf["val"]
+            # GAE(λ); na końcu epizodu wartość następnego stanu = V(stan końcowy) (0, gdy terminal)
+            adv = np.zeros_like(b["rew"])
+            gae = np.zeros_like(b["rew"][0])
+            for t in reversed(range(T)):
+                next_val = last_val if t == T - 1 else b["val"][t + 1]
+                done = b["done"][t]
+                next_val = np.where(done > 0, b["final_val"][t], next_val)
+                delta = b["rew"][t] + c.gamma * next_val - b["val"][t]
+                gae = delta + c.gamma * c.gae_lambda * (1.0 - done) * gae
+                adv[t] = gae
+            b["adv"], b["ret"] = adv, adv + b["val"]
         return buf
 
     # ---------------------------------------------------------------- aktualizacja PPO
-    def update(self, buf):
+    def update(self, team, buf):
         c = self.cfg
+        learner = self.learners[team]
         data = {k: torch.as_tensor(v.reshape((-1,) + v.shape[3:])) for k, v in buf.items()}
         n = data["act"].shape[0]
         mb = n // c.minibatches
@@ -389,21 +529,19 @@ class Trainer:
             perm = torch.randperm(n)
             for s in range(0, n - mb + 1, mb):
                 idx = perm[s:s + mb]
-                dist = Categorical(logits=self.actor(data["a_in"][idx]))
+                dist = Categorical(logits=learner.actor(data["a_in"][idx]))
                 logp = dist.log_prob(data["act"][idx].long())
                 ratio = torch.exp(logp - data["logp"][idx])
                 a = data["adv"][idx]
                 a = (a - a.mean()) / (a.std() + 1e-8)
                 pg = -torch.min(ratio * a, torch.clamp(ratio, 1 - c.clip, 1 + c.clip) * a).mean()
-                v_loss = ((self.critic(data["c_in"][idx]) - data["ret"][idx]) ** 2).mean()
+                v_loss = ((learner.critic(data["c_in"][idx]) - data["ret"][idx]) ** 2).mean()
                 ent = dist.entropy().mean()
                 loss = pg + c.vf_coef * v_loss - c.ent_coef * ent
-                self.optim.zero_grad()
+                learner.optim.zero_grad()
                 loss.backward()
-                nn.utils.clip_grad_norm_(
-                    list(self.actor.parameters()) + list(self.critic.parameters()),
-                    c.max_grad_norm)
-                self.optim.step()
+                nn.utils.clip_grad_norm_(learner.params, c.max_grad_norm)
+                learner.optim.step()
                 with torch.no_grad():
                     stats["pg_loss"].append(pg.item())
                     stats["v_loss"].append(v_loss.item())
@@ -416,12 +554,8 @@ class Trainer:
         return out
 
     # ---------------------------------------------------------------- ewaluacja
-    def evaluate(self, episodes):
+    def evaluate(self, adv_fn, prey_fn, episodes):
         """Te same metryki i seedy co ewaluacja baseline'u (tag_utils.run_episode)."""
-        frozen = TeamPolicy.__new__(TeamPolicy)       # bieżący aktor w opakowaniu TeamPolicy
-        frozen.actor, frozen.n_team, frozen.obs_dim = self.actor, self.K, self.obs_dim
-        opp_fn = random_policy if self.opp_policy is None else self.opp_policy.as_policy_fn()
-        adv_fn, prey_fn = policy_fns(self.cfg.team, frozen.as_policy_fn(), opp_fn)
         env = make_env(**self.cfg.env_kwargs())
         rows = [run_episode(env, adv_fn, prey_fn, EVAL_SEED0 + i) for i in range(episodes)]
         env.close()
@@ -439,46 +573,120 @@ class Trainer:
             w.writerow(row)
 
     def _do_eval(self, t_start):
-        m = self.evaluate(self.cfg.eval_episodes)
-        self._append_csv("eval.csv", dict(iteration=self.iteration, env_steps=self.env_steps,
-                                          wall_s=round(time.time() - t_start, 1), **m))
-        score = m["adv_return"] if self.cfg.team == "predator" else m["prey_return"]
-        if score > self.best_eval:
-            self.best_eval = score
-            self.save("best.pt")
-        return m
+        c = self.cfg
+        fns = {team: TeamPolicy.from_actor(lr.actor, lr.K, lr.obs_dim).as_policy_fn()
+               for team, lr in self.learners.items()}
+        row = dict(iteration=self.iteration, env_steps=self.env_steps,
+                   wall_s=round(time.time() - t_start, 1))
+        if c.team != "both":
+            opp = other_team(c.team)
+            fns[opp] = random_policy if self.fixed[opp] is None else self.fixed[opp].as_policy_fn()
+            m = self.evaluate(fns["predator"], fns["prey"], c.eval_episodes)
+            row.update(m)
+            score = m["adv_return"] if c.team == "predator" else m["prey_return"]
+            if score > self.best_eval:
+                self.best_eval = score
+                self.save("best.pt")
+            return row
+        # w self-play wynik meczu obu drużyn nie mierzy postępu (zmieniają się obie),
+        # dlatego także mecze ze stałymi przeciwnikami: losowym i zamrożonym z etapu 2
+        matchups = {"h2h": (fns["predator"], fns["prey"]),
+                    "pred_vs_random": (fns["predator"], random_policy),
+                    "prey_vs_random": (random_policy, fns["prey"])}
+        if "prey" in self.refs:
+            matchups["pred_vs_ref"] = (fns["predator"], self.refs["prey"].as_policy_fn())
+        if "predator" in self.refs:
+            matchups["prey_vs_ref"] = (self.refs["predator"].as_policy_fn(), fns["prey"])
+        for name, (adv_fn, prey_fn) in matchups.items():
+            m = self.evaluate(adv_fn, prey_fn, c.eval_episodes)
+            row.update({f"{name}_{k}": m[k] for k in EVAL_KEYS})
+        return row
 
     def train(self):
         c = self.cfg
         (self.run_dir / "config.json").write_text(json.dumps(asdict(c), indent=2))
         obs_list = [self._reset(i) for i in range(c.n_envs)]
-        ep_stats = {"ret": np.zeros(c.n_envs), "coll": np.zeros(c.n_envs),
-                    "done_ret": [], "done_coll": []}
+        state_list = [self._global_state(env, obs) for env, obs in zip(self.envs, obs_list)]
+        running = {k: np.zeros(c.n_envs) for k in ("pred_ret", "prey_ret", "coll")}
+        finished: dict[str, list[float]] = {k: [] for k in running}
         t_start = time.time()
         if self.iteration == 0:
-            self._do_eval(t_start)                     # punkt startowy krzywej uczenia
+            self._append_csv("eval.csv", self._do_eval(t_start))   # punkt startowy krzywej
         next_snapshot = (self.env_steps // c.snapshot_every + 1) * c.snapshot_every
 
         while self.env_steps < c.total_steps and not self.stop_requested:
             t0 = time.time()
-            buf = self.collect(obs_list, ep_stats)
-            st = self.update(buf)
+            if c.team != "both":
+                updating = (c.team,)
+            elif c.schedule == "simultaneous":
+                updating = TEAMS
+            else:
+                updating = (self.phase_team,)
+            buf = self.collect(obs_list, state_list, running, finished, updating)
+            stats = {team: self.update(team, buf[team]) for team in updating}
             self.iteration += 1
-            coll = np.array(ep_stats["done_coll"])
+            coll = np.array(finished["coll"])
+            pred_ret, prey_ret = np.mean(finished["pred_ret"]), np.mean(finished["prey_ret"])
+            catch_rate = float((coll > 0).mean())
             row = dict(iteration=self.iteration, env_steps=self.env_steps,
-                       wall_s=round(time.time() - t_start, 1),
-                       ep_return=float(np.mean(ep_stats["done_ret"])),
-                       collisions=float(coll.mean()), catch_rate=float((coll > 0).mean()),
-                       **st, fps=round(c.rollout_len * c.n_envs / (time.time() - t0)))
-            ep_stats["done_ret"], ep_stats["done_coll"] = [], []
+                       wall_s=round(time.time() - t_start, 1))
+            if c.team != "both":
+                row.update(ep_return=float(pred_ret if c.team == "predator" else prey_ret),
+                           collisions=float(coll.mean()), catch_rate=catch_rate, **stats[c.team])
+            else:
+                row.update(learning="+".join(updating), pred_return=float(pred_ret),
+                           prey_return=float(prey_ret), collisions=float(coll.mean()),
+                           catch_rate=catch_rate)
+                for team in TEAMS:                 # stałe kolumny CSV; zamrożona drużyna -> puste
+                    row.update({f"{team}_{k}": stats[team][k] if team in stats else ""
+                                for k in STAT_KEYS})
+            row["fps"] = round(c.rollout_len * c.n_envs / (time.time() - t0))
+            for k in finished:
+                finished[k] = []
             self._append_csv("log.csv", row)
+
+            if c.team == "both" and c.schedule == "alternating":
+                self.phase_catch = (self.phase_catch + [catch_rate])[-c.switch_window:]
+                phase_steps = self.env_steps - self.phase_start
+                recent_catch = float(np.mean(self.phase_catch))
+                learner_wins = recent_catch if self.phase_team == "predator" else 1 - recent_catch
+                reason = ""
+                if c.switch_every:
+                    reason = "steps" if phase_steps >= c.switch_every else ""
+                elif phase_steps >= c.max_phase_steps:
+                    reason = "max_steps"
+                elif (phase_steps >= c.min_phase_steps and learner_wins >= c.switch_win
+                      and len(self.phase_catch) == c.switch_window):
+                    reason = "win_rate"
+                if reason:
+                    self._append_csv("phases.csv", dict(
+                        phase=self.phase_idx, team=self.phase_team, start_steps=self.phase_start,
+                        end_steps=self.env_steps, reason=reason, catch_rate=round(recent_catch, 4)))
+                    self.save(f"phase_{self.phase_idx:03d}.pt")
+                    print(f"[{self.run_dir.name}] faza {self.phase_idx} ({self.phase_team}) "
+                          f"zakończona po {phase_steps:,} krokach ({reason}, złapania "
+                          f"{100 * recent_catch:.0f}%)", flush=True)
+                    self.phase_team = other_team(self.phase_team)
+                    self.phase_idx += 1
+                    self.phase_start = self.env_steps
+                    self.phase_catch = []
 
             if self.iteration % c.eval_every == 0:
                 m = self._do_eval(t_start)
-                print(f"[{self.run_dir.name}] it {self.iteration:5d}  kroki {self.env_steps:>9,}"
-                      f"  ret {row['ep_return']:7.2f}  kolizje/ep {row['collisions']:5.2f}  "
-                      f"| eval: kolizje/ep {m['collisions']:5.2f}  złapania "
-                      f"{100 * m['caught']:5.1f}%  | {row['fps']} kroków/s", flush=True)
+                self._append_csv("eval.csv", m)
+                head = f"[{self.run_dir.name}] it {self.iteration:5d}  kroki {self.env_steps:>11,}"
+                if c.team != "both":
+                    print(f"{head}  ret {row['ep_return']:7.2f}  kolizje/ep {row['collisions']:5.2f}  "
+                          f"| eval: kolizje/ep {m['collisions']:5.2f}  złapania "
+                          f"{100 * m['caught']:5.1f}%  | {row['fps']} kroków/s", flush=True)
+                else:
+                    refs = "".join(f"  {k}: {m[k + '_collisions']:5.2f}"
+                                   for k in ("pred_vs_ref", "prey_vs_ref") if k + "_collisions" in m)
+                    print(f"{head}  uczy się: {row['learning']:13s} kolizje/ep "
+                          f"{row['collisions']:5.2f}  | eval h2h: {m['h2h_collisions']:5.2f} "
+                          f"({100 * m['h2h_caught']:4.1f}%)  pred_vs_random: "
+                          f"{m['pred_vs_random_collisions']:5.2f}{refs}  | {row['fps']} kroków/s",
+                          flush=True)
             if self.iteration % c.save_every == 0:
                 self.save("latest.pt")
             if self.env_steps >= next_snapshot:
@@ -488,24 +696,40 @@ class Trainer:
         self.save("latest.pt")
         if self.env_steps >= c.total_steps:
             if self.iteration % c.eval_every:
-                self._do_eval(t_start)
+                self._append_csv("eval.csv", self._do_eval(t_start))
             self.save("final.pt")
             print(f"[{self.run_dir.name}] koniec: {self.env_steps:,} kroków, "
-                  f"{time.time() - t_start:.0f} s -> {self.run_dir / 'final.pt'}")
+                  f"{time.time() - t_start:.0f} s -> {self.run_dir / 'final.pt'}", flush=True)
         else:
             print(f"[{self.run_dir.name}] zatrzymano po {self.env_steps:,} krokach; wznów: "
-                  f"python ppo.py --resume {self.run_dir}")
+                  f"python ppo.py --resume {self.run_dir}", flush=True)
 
 
 # ----------------------------------------------------------------------------- CLI
 
+def schedule_label(cfg: Config):
+    """Harmonogram self-play: sim | alt<N>k (zmiana co N tys. kroków) | altwin (wg wygranych)."""
+    if cfg.schedule == "simultaneous":
+        return "sim"
+    return f"alt{cfg.switch_every // 1000}k" if cfg.switch_every else "altwin"
+
+
 def default_run_name(cfg: Config):
+    env = f"adv{cfg.num_adversaries}_spd{cfg.prey_speed}"
+    if cfg.num_agent_neighbors:
+        env += f"_po{cfg.num_agent_neighbors}"
+    if cfg.num_landmark_neighbors:
+        env += f"_lm{cfg.num_landmark_neighbors}"
+    if cfg.init_pred or cfg.init_prey:
+        env += "_init"
+    if cfg.team == "both":
+        return f"selfplay_{schedule_label(cfg)}_{cfg.algo}_{env}_s{cfg.seed}"
     if cfg.team == "predator":
         opp = "" if cfg.opponent == "random" else "_vs-" + Path(cfg.opponent).parent.name
     else:
         opp = "_vs-random" if cfg.opponent == "random" else \
             "_vs-" + resolve_ckpt(cfg.opponent).parent.name
-    return f"{cfg.team}_{cfg.algo}_adv{cfg.num_adversaries}_spd{cfg.prey_speed}{opp}_s{cfg.seed}"
+    return f"{cfg.team}_{cfg.algo}_{env}{opp}_s{cfg.seed}"
 
 
 def main():
@@ -515,7 +739,7 @@ def main():
     for f in fields(Config):
         flag = "--" + f.name.replace("_", "-")
         typ = type(f.default)
-        if f.name == "total_steps":
+        if typ is int:
             typ = lambda s: int(float(s))      # pozwala pisać 3e6
         ap.add_argument(flag, type=typ, default=None,
                         help=f"(domyślnie: {f.default})")
@@ -526,9 +750,9 @@ def main():
     if args.resume:
         p = Path(args.resume)
         ckpt = p / "latest.pt" if p.is_dir() else p
-        cfg = Config(**torch.load(ckpt, map_location="cpu", weights_only=False)["config"])
+        cfg = load_config(torch.load(ckpt, map_location="cpu", weights_only=False)["config"])
         for k, v in given.items():            # przy wznowieniu można zmienić tylko te pola
-            if k in ("total_steps", "eval_every", "save_every", "snapshot_every", "threads"):
+            if k in RESUMABLE_OVERRIDES:
                 setattr(cfg, k, v)
             elif getattr(cfg, k) != v:
                 print(f"uwaga: przy --resume ignoruję --{k.replace('_', '-')} "
@@ -537,12 +761,31 @@ def main():
         return
 
     cfg = Config(**given)
-    if cfg.team not in ("predator", "prey") or cfg.algo not in ("ippo", "mappo"):
-        ap.error("--team predator|prey, --algo ippo|mappo")
+    if cfg.team not in ("predator", "prey", "both") or cfg.algo not in ("ippo", "mappo"):
+        ap.error("--team predator|prey|both, --algo ippo|mappo")
+    if cfg.schedule not in ("simultaneous", "alternating") or cfg.critic_state not in ("world",
+                                                                                        "obs"):
+        ap.error("--schedule simultaneous|alternating, --critic-state world|obs")
+    if cfg.team == "both" and cfg.opponent != "random":
+        ap.error("w self-play przeciwnikiem jest druga ucząca się drużyna; stałych przeciwników "
+                 "do ewaluacji okresowej podaj przez --ref-pred / --ref-prey")
+    cfg.ref_pred = str(resolve_ckpt(cfg.ref_pred)) if cfg.ref_pred else ""
+    cfg.ref_prey = str(resolve_ckpt(cfg.ref_prey)) if cfg.ref_prey else ""
+    learning_teams = TEAMS if cfg.team == "both" else (cfg.team,)
+    for team, key in (("predator", "init_pred"), ("prey", "init_prey")):
+        if not getattr(cfg, key):
+            continue
+        if team not in learning_teams:
+            ap.error(f"--{key.replace('_', '-')}: drużyna {team} nie uczy się w tym treningu")
+        setattr(cfg, key, str(resolve_ckpt(getattr(cfg, key))))
+        # modele etapu 2 mają krytyka MAPPO na konkatenacji obserwacji – domyślnie przejmujemy to
+        if "critic_state" not in given:
+            cfg.critic_state = load_config(torch.load(getattr(cfg, key), map_location="cpu",
+                                                      weights_only=False)["config"]).critic_state
     if cfg.opponent != "random":
         cfg.opponent = str(resolve_ckpt(cfg.opponent))
         # konfiguracja środowiska domyślnie taka jak u zamrożonego przeciwnika
-        oc = Config(**torch.load(cfg.opponent, map_location="cpu", weights_only=False)["config"])
+        oc = load_config(torch.load(cfg.opponent, map_location="cpu", weights_only=False)["config"])
         for k in ENV_KEYS:
             if k not in given:
                 setattr(cfg, k, getattr(oc, k))

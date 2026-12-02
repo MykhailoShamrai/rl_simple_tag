@@ -11,9 +11,13 @@ drapieżnikami.
 **Wyniki punktu kontrolnego 2:** [docs/punkt_kontrolny_2.md](docs/punkt_kontrolny_2.md) ·
 **Wytrenowane modele:** [models/](models/README.md) (w komendach poniżej można użyć `models/<run>` zamiast `runs/<run>`)
 
-**Podejście sekwencyjne (bez self-play):**
+**Podejście sekwencyjne (etap 2):**
 1. drapieżniki (IPPO / MAPPO) uczą się przeciw stałej, losowej ofierze,
 2. najlepsze drapieżniki są zamrażane, a ofiara (IPPO / MAPPO) uczy się przeciw nim.
+
+**Etap 3** (wskazówki po punkcie kontrolnym): self-play – obie drużyny uczą się równocześnie albo
+na zmianę z podmianą przeciwnika na świeższego, oraz częściowa obserwowalność – zob.
+[Etap 3](#etap-3--self-play-i-częściowa-obserwowalność-run_stage3py).
 
 ## Instalacja
 
@@ -47,6 +51,69 @@ Skrypt jest idempotentny: ukończone treningi pomija, przerwane wznawia. Zatrzym
 (lub `kill <PID>`) – każdy trening zapisuje checkpoint; ponowne `python run_experiments.py` kontynuuje.
 Pojedyncze fazy: `--phase 1|2|3`, liczba równoległych procesów: `--parallel N`.
 
+## Etap 3 – self-play i częściowa obserwowalność (`run_stage3.py`)
+
+Trzy kierunki ze wskazówek po punkcie kontrolnym, wszystkie w `ppo.py`:
+
+| Kierunek | Flagi `ppo.py` | Co się dzieje |
+|---|---|---|
+| self-play równoczesny | `--team both --schedule simultaneous` | obie drużyny (własne sieci, ten sam algorytm) aktualizowane w każdej iteracji na tych samych danych |
+| self-play naprzemienny, co N kroków | `--team both --schedule alternating --switch-every 500000` | uczy się jedna drużyna, druga gra swoją najświeższą, zamrożoną polityką; co 500 tys. kroków zamiana ról |
+| self-play naprzemienny, wg metryki | `--team both --schedule alternating --switch-every 0 --switch-win 0.6` | zamiana, gdy ucząca się drużyna wygrywa ≥ 60% epizodów (średnia z 5 iteracji ≈ 400 epizodów; wygrana drapieżników = złapanie), faza trwa 0.2–2 mln kroków |
+| częściowa obserwowalność | `--num-agent-neighbors k` (`--num-landmark-neighbors k`) | każdy agent widzi tylko k najbliższych agentów (przeszkód); krytyk MAPPO dostaje pełny stan świata (`--critic-state world`), więc tu CTDE ma realną przewagę informacyjną |
+
+Self-play zapisuje w `runs_stage3/<run>/` to samo co zwykły trening (checkpoint zawiera obie drużyny),
+a do tego `phase_<i>.pt` i `phases.csv` (koniec każdej fazy naprzemiennej – kolejne „generacje”).
+Ewaluacja okresowa self-play (`eval.csv`, prefiksy kolumn): `h2h_` – drapieżniki vs ofiara z tego samego
+treningu, `pred_vs_random_`, `prey_vs_random_`, oraz `pred_vs_ref_` / `prey_vs_ref_` – mecze ze
+**stałymi** modelami etapu 2 (`models/predator_mappo_adv3_spd1.0_s1`, `models/prey_mappo_..._s0`).
+Wynik h2h nie mierzy postępu (obie strony się zmieniają), mecze ze stałymi przeciwnikami – tak.
+
+**Start z modeli etapu 2:** `--init-pred` / `--init-prey` wczytują aktora i krytyka z checkpointu zamiast
+losowej inicjalizacji (algorytm, środowisko i wejście krytyka muszą się zgadzać – krytyk MAPPO etapu 2 to
+konkatenacja obserwacji, więc taki trening przejmuje `--critic-state obs`). Self-play naprzemienny od modeli
+etapu 2 to po prostu kolejne iteracje schematu sekwencyjnego: najpierw drapieżniki uczą się przeciw ofierze,
+która nauczyła się przed nimi uciekać, potem ofiara przeciw ulepszonym drapieżnikom itd.
+
+**Zestaw eksperymentów** (48 treningów, ok. 400 mln kroków ≈ 16 h przy 10 procesach):
+
+| Grupa | Treningi | Kroki |
+|---|---|---|
+| `sp` | self-play od zera {sim, alt500k, altwin} × {IPPO, MAPPO} × 3 seedy, konfiguracja domyślna | 10 mln |
+| `sp-init` | self-play naprzemienny (`--init-schedule`, domyślnie alt500k) od modeli etapu 2: `predator_<algo>_adv3_spd1.0_s<seed>` + `prey_<algo>_…_s<seed>`, {IPPO, MAPPO} × 3 seedy | 10 mln |
+| `po` | drapieżniki vs losowa ofiara, k = 1, 2 najbliższych agentów × {IPPO, MAPPO} × 3 seedy | 3 mln |
+| `po-sp` | self-play (`--po-schedule`, domyślnie alt500k) przy k = 1, 2 × {IPPO, MAPPO} × 3 seedy | 10 mln |
+
+Po ukończeniu wszystkiego – ewaluacja krzyżowa (`results/cross_eval.csv`, `results/cross_summary.md`):
+każde drapieżniki × każda ofiara (etap 2 z `models/` + etap 3, także losowe) w tej samej konfiguracji.
+
+**Na noc – przerywanie i kontynuacja:**
+
+```bash
+python run_stage3.py --dry-run          # postęp każdego treningu + co zostanie uruchomione + szac. czas
+python run_stage3.py --quick            # test całego potoku (~5 min, runs_quick3/)
+
+mkdir -p runs_stage3
+nohup systemd-inhibit --what=sleep:idle python run_stage3.py --hours 8.5 >> runs_stage3/night.log 2>&1 &
+tail -f runs_stage3/night.log           # start / koniec treningów
+tail -f runs_stage3/*/stdout.log        # szczegóły (co 50 iteracji linia z ewaluacją)
+```
+
+Każdej nocy **ta sama komenda**: po `--hours` godzinach (albo `Ctrl+C`, `kill <PID>`) każdy trening
+zapisuje `latest.pt` i kończy się; następne uruchomienie najpierw kończy zaczęte treningi, potem
+startuje nowe. Twarde przerwanie (np. utrata zasilania) traci najwyżej ostatnie 10 iteracji.
+Wydłużenie: `--sp-steps 15e6` dotrenuje także runy już ukończone. Wybrane grupy: `--only sp,po`.
+Pojedynczy trening wznawia się jak dotąd: `python ppo.py --resume runs_stage3/<run>`.
+
+Modele self-play działają wszędzie tam, gdzie zwykłe – ten sam katalog jako drapieżniki i ofiara:
+
+```bash
+R=runs_stage3/selfplay_alt500k_mappo_adv3_spd1.0_s0
+python demo.py --left-pred $R --left-prey $R --right-pred models/predator_mappo_adv3_spd1.0_s1 --right-prey $R
+python evaluate.py --pred $R --prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
+python evaluate.py --cross --dirs models runs_stage3    # ręcznie, także w trakcie (bierze ukończone runy)
+```
+
 ## Pokaz na żywo – gotowe warianty (`demo.py`)
 
 Dwie plansze obok siebie, **te same seedy** (identyczne pozycje startowe), pod planszami bieżąca
@@ -56,7 +123,7 @@ Dwie plansze obok siebie, **te same seedy** (identyczne pozycje startowe), pod p
 Wszystkie warianty naraz – zamknięcie okna (Esc) uruchamia następny:
 
 ```bash
-./demo_tour.sh              # warianty 1–12 po kolei
+./demo_tour.sh              # warianty 1–16 po kolei
 ./demo_tour.sh -l           # lista wariantów
 ./demo_tour.sh 1 2 9        # tylko wybrane
 DEMO_ARGS="--greedy --fps 6" ./demo_tour.sh 1 9    # dodatkowe flagi demo.py
@@ -76,8 +143,13 @@ DEMO_ARGS="--greedy --fps 6" ./demo_tour.sh 1 9    # dodatkowe flagi demo.py
 | 10 | ofiara IPPO vs MAPPO | `python demo.py --left-pred $P --left-prey models/prey_ippo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0 --right-pred $P --right-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0` |
 | 11 | postęp ofiary: 0.5 mln vs 5 mln kroków ¹ | `python demo.py --left-pred $P --left-prey runs/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0/ckpt_500k.pt --right-pred $P --right-prey runs/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0` |
 | 12 | ofiara vs drapieżniki, których nie widziała w treningu | `python demo.py --left-pred $P --left-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0 --right-pred models/predator_ippo_adv3_spd1.0_s0 --right-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0` |
+| 13 | etap 3: losowa vs wyuczona w self-play ofiara ² | `python demo.py --left-pred $P --right-pred $P --right-prey runs_stage3/selfplay_sim_ippo_adv3_spd1.0_s0` |
+| 14 | etap 3: IPPO vs MAPPO, drapieżnik widzi 2 najbliższych agentów ² | `python demo.py --left-pred runs_stage3/predator_ippo_adv3_spd1.0_po2_s0 --right-pred runs_stage3/predator_mappo_adv3_spd1.0_po2_s0` |
+| 15 | etap 3: ofiara etapu 2 vs drapieżniki etapu 2 i z self-play ² | `python demo.py --left-pred $P --left-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0 --right-pred runs_stage3/selfplay_sim_ippo_adv3_spd1.0_s1 --right-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0` |
+| 16 | etap 3: najlepsze drapieżniki vs najlepsza ofiara (różne treningi self-play) ² | `python demo.py --left-pred runs_stage3/selfplay_sim_ippo_adv3_spd1.0_s1 --left-prey runs_stage3/selfplay_sim_mappo_adv3_spd1.0_s0` |
 
 ¹ checkpointy pośrednie są tylko lokalnie w `runs/` (poza gitem) – bez nich `demo_tour.sh` pomija warianty 3 i 11.
+² modele etapu 3 są tylko lokalnie w `runs_stage3/` (poza gitem) – bez nich `demo_tour.sh` pomija warianty 13–16.
 
 **Specyfikacja polityki** (`--left-pred`, `--left-prey`, `--right-pred`, `--right-prey`): `random`,
 katalog runu (`final.pt`, a gdy go brak – `latest.pt`) albo konkretny plik (`ckpt_<N>k.pt`, `best.pt`, …).
@@ -191,6 +263,7 @@ Wykresy (`results/`): `learning_curves_default.png`, `learning_curves_variants.p
 | `tag_utils.py` | tworzenie środowiska (z parametrem `prey_speed`), polityka losowa, epizod z metrykami |
 | `ppo.py` | implementacja IPPO / MAPPO, trening, checkpointy, wznawianie |
 | `run_experiments.py` | cały zestaw eksperymentów (fazy 1–3), równolegle |
+| `run_stage3.py` | eksperymenty etapu 3 (self-play, częściowa obserwowalność) na kilka nocy, z `--hours` |
 | `evaluate.py` | ewaluacja wytrenowanych / losowych polityk; `--suite` = wszystkie runy |
 | `plot_results.py` | krzywe uczenia, wykresy porównawcze, `summary.md` |
 | `demo.py` | pokaz na żywo: dwie polityki obok siebie na tych samych seedach |

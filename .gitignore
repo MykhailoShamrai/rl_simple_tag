@@ -22,5 +22,10 @@ checkpoints/
 runs_quick/
 results_quick/
 
+# Etap 3 (run_stage3.py) i jego test --quick
+runs_stage3/
+runs_quick3/
+results_quick3/
+
 # Wytrenowane modele udostępniane w repo (kopie final.pt z runs/)
 !models/*/final.pt

@@ -56,7 +56,7 @@ def select(runs, team, n_adv=3, speed=1.0, algo=None):
             and r["cfg"]["prey_speed"] == speed and (algo is None or r["cfg"]["algo"] == algo)]
 
 
-def band(ax, runs, source, key, algo, scale=1.0, smooth=1):
+def band(ax, runs, source, key, algo, scale=1.0, smooth=1, color=None, label=None):
     """Średnia ± odch. std. po seedach, na wspólnej siatce env_steps."""
     series = []
     for r in runs:
@@ -72,8 +72,9 @@ def band(ax, runs, source, key, algo, scale=1.0, smooth=1):
     m = pd.concat(series, axis=1).dropna()
     x = m.index.values / 1e6
     mu, sd = m.mean(axis=1).values, m.std(axis=1).fillna(0).values
-    ax.fill_between(x, mu - sd, mu + sd, color=COLORS[algo], alpha=0.18, lw=0)
-    ax.plot(x, mu, color=COLORS[algo], label=f"{LABELS[algo]} (n={len(series)})")
+    color = color or COLORS[algo]
+    ax.fill_between(x, mu - sd, mu + sd, color=color, alpha=0.18, lw=0)
+    ax.plot(x, mu, color=color, label=f"{label or LABELS[algo]} (n={len(series)})")
 
 
 def hline(ax, y, text):

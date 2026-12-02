@@ -10,14 +10,21 @@ from mpe2 import simple_tag_v3
 NOOP, LEFT, RIGHT, DOWN, UP = range(5)
 
 
-def make_env(render_mode=None, prey_speed=1.0, **kwargs):
+def make_env(render_mode=None, prey_speed=1.0, num_agent_neighbors=0, num_landmark_neighbors=0,
+             **kwargs):
     """Tworzy środowisko simple_tag w wersji Parallel API.
 
     `prey_speed` skaluje max_speed (1.3) i accel (4.0) ofiar. Robimy to ręcznie, bo w mpe2 1.1.1
     tryb `curriculum=True` jest zepsuty: BaseScenario definiuje property `curriculum_stage`
     z pustym setterem, więc set_curriculum_stage() nic nie zmienia i ofiara ma zawsze 50% prędkości.
+
+    `num_agent_neighbors` / `num_landmark_neighbors` = k > 0: częściowa obserwowalność – agent widzi
+    tylko k najbliższych agentów / przeszkód; 0 = pełna obserwowalność (None w mpe2).
     """
-    env = simple_tag_v3.parallel_env(render_mode=render_mode, **kwargs)
+    env = simple_tag_v3.parallel_env(render_mode=render_mode,
+                                     num_agent_neighbors=num_agent_neighbors or None,
+                                     num_landmark_neighbors=num_landmark_neighbors or None,
+                                     **kwargs)
     for a in env.unwrapped.world.agents:
         if not a.adversary:
             a.max_speed *= prey_speed

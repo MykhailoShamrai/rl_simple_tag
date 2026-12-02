@@ -11,6 +11,14 @@ albo konkretny plik checkpointu, np. runs/.../ckpt_1000k.pt.
 Pełny zestaw (wszystkie runy w runs/ -> results/trained_eval.csv):
     python evaluate.py --suite
 
+Self-play: checkpoint zawiera obie drużyny, więc ten sam katalog podaje się jako --pred i --prey:
+    python evaluate.py --pred runs_stage3/selfplay_sim_mappo_adv3_spd1.0_s0 \
+                       --prey runs_stage3/selfplay_sim_mappo_adv3_spd1.0_s0
+
+Ewaluacja krzyżowa (każde drapieżniki × każda ofiara, także losowe, o tej samej konfiguracji
+środowiska; z kilku katalogów) -> results/cross_eval.csv + results/cross_summary.md:
+    python evaluate.py --cross --dirs models runs_stage3
+
 Metodologia: 500 epizodów na porównanie, seedy 10000..10499 (identyczne pozycje startowe dla
 wszystkich polityk), polityka stochastyczna (próbkowanie z rozkładu aktora; --greedy = argmax),
 średnia ± błąd standardowy po epizodach.
@@ -20,13 +28,16 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 
-from ppo import ENV_KEYS, EVAL_SEED0, TeamPolicy, resolve_ckpt
+from ppo import (ENV_KEYS, EVAL_SEED0, TEAMS, TeamPolicy, load_config, resolve_ckpt,
+                 schedule_label)
 from tag_utils import make_env, random_policy, run_episode
 
 METRICS = ["adv_return", "prey_return", "collisions", "caught", "caught_steps", "first_catch",
@@ -34,8 +45,8 @@ METRICS = ["adv_return", "prey_return", "collisions", "caught", "caught_steps", 
 SPEED_GRID = (0.75, 1.0, 1.25)
 
 
-def load(spec):
-    return None if spec == "random" else TeamPolicy(spec)
+def load(spec, team):
+    return None if spec == "random" else TeamPolicy(spec, team)
 
 
 def env_config(pred, prey, overrides):
@@ -50,10 +61,7 @@ def env_config(pred, prey, overrides):
 
 def evaluate(pred_spec, prey_spec, env_overrides=None, episodes=500, greedy=False):
     torch.set_num_threads(1)
-    pred, prey = load(pred_spec), load(prey_spec)
-    for pol, team in ((pred, "predator"), (prey, "prey")):
-        if pol is not None and pol.team != team:
-            raise ValueError(f"{pol.path} to polityka drużyny {pol.team}, nie {team}")
+    pred, prey = load(pred_spec, "predator"), load(prey_spec, "prey")
     kw = env_config(pred, prey, env_overrides or {})
     adv_fn = random_policy if pred is None else pred.as_policy_fn(greedy)
     prey_fn = random_policy if prey is None else prey.as_policy_fn(greedy)
@@ -89,6 +97,8 @@ def build_suite(runs_dir, episodes):
     for d in sorted(Path(runs_dir).iterdir()):
         if not (d / "final.pt").exists():
             continue
+        if json.loads((d / "config.json").read_text())["team"] == "both":
+            continue                    # self-play: ewaluacja krzyżowa (--cross)
         pol = TeamPolicy(d / "final.pt")
         c = pol.cfg
         meta = dict(run=d.name, team=c.team, algo=c.algo, seed=c.seed,
@@ -113,6 +123,67 @@ def build_suite(runs_dir, episodes):
     return jobs
 
 
+def build_cross(dirs, episodes):
+    """Mecze każdych drapieżników z każdą ofiarą (z obu stron także polityka losowa), o ile
+    trenowano je w tej samej konfiguracji środowiska. Grupa = sposób treningu + algorytm."""
+    pols = {team: [] for team in TEAMS}
+    for d in sorted(p for root in dirs for p in Path(root).iterdir()):
+        if not (d / "final.pt").exists():
+            continue
+        cfg = load_config(json.loads((d / "config.json").read_text()))
+        how = "seq" if cfg.team != "both" else "sp-" + schedule_label(cfg)
+        if cfg.init_pred or cfg.init_prey:
+            how += "+init"
+        for team in (TEAMS if cfg.team == "both" else (cfg.team,)):
+            pols[team].append((str(d), f"{how} {cfg.algo.upper()}", cfg.env_kwargs()))
+    env_configs = {tuple(env.items()) for team in TEAMS for _, _, env in pols[team]}
+    jobs = []
+    for env_items in sorted(env_configs):
+        env = dict(env_items)
+        preds = [("random", "random")] + [(d, g) for d, g, e in pols["predator"] if e == env]
+        preys = [("random", "random")] + [(d, g) for d, g, e in pols["prey"] if e == env]
+        for pred, pred_group in preds:
+            for prey, prey_group in preys:
+                meta = dict(pred_run=Path(pred).name, pred_group=pred_group,
+                            prey_run=Path(prey).name, prey_group=prey_group)
+                jobs.append((meta, pred, prey, env, episodes))
+    return jobs
+
+
+def markdown_table(df):
+    header = [df.index.name or ""] + [str(c) for c in df.columns]
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    for idx, row in df.iterrows():
+        cells = [str(idx)] + ["" if pd.isna(v) else f"{v:.2f}" for v in row]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def write_cross_summary(rows, out_md):
+    df = pd.DataFrame(rows)
+    df["env"] = ("adv" + df.num_adversaries.astype(str) + " spd" + df.prey_speed.astype(str)
+                 + " po" + df.num_agent_neighbors.astype(str))
+    lines = ["# Ewaluacja krzyżowa", "",
+             "Wiersze: drapieżniki, kolumny: ofiara (grupa = sposób treningu + algorytm; seq = etap 2, "
+             "sp-sim = self-play równoczesny, sp-alt<N>k = naprzemienny co N tys. kroków, "
+             "sp-altwin = naprzemienny wg odsetka wygranych, +init = start z modeli etapu 2). "
+             "Wartość: kolizje / epizod, średnia po "
+             "wszystkich parach runów z danych grup (bez par z tego samego runu self-play).", ""]
+    cross = df[(df.pred_run != df.prey_run) | (df.pred_run == "random")]
+    for env, sub in cross.groupby("env"):
+        for key, title in (("collisions", "kolizje / epizod"), ("caught", "% epizodów ze złapaniem")):
+            scale = 100 if key == "caught" else 1
+            table = sub.pivot_table(index="pred_group", columns="prey_group", values=key,
+                                    aggfunc="mean") * scale
+            lines += [f"## {env}: {title}", "", markdown_table(table), ""]
+    own = df[(df.pred_run == df.prey_run) & (df.pred_run != "random")]
+    if len(own):
+        lines += ["## Self-play: drapieżniki vs ofiara z tego samego runu (kolizje / epizod)", "",
+                  markdown_table(own.groupby(["env", "pred_group"])["collisions"]
+                                 .agg(["mean", "std", "count"])), ""]
+    Path(out_md).write_text("\n".join(lines))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -124,12 +195,20 @@ def main():
         ap.add_argument("--" + k.replace("_", "-"), type=float if k == "prey_speed" else int)
     ap.add_argument("--suite", action="store_true", help="ewaluacja wszystkich runów")
     ap.add_argument("--runs-dir", default="runs")
-    ap.add_argument("--out", default="results/trained_eval.csv")
+    ap.add_argument("--cross", action="store_true", help="ewaluacja krzyżowa runów z --dirs")
+    ap.add_argument("--dirs", nargs="+", default=["models", "runs_stage3"])
+    ap.add_argument("--out", help="domyślnie results/trained_eval.csv (--suite) "
+                                  "albo results/cross_eval.csv (--cross)")
     ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
 
-    if args.suite:
-        jobs = build_suite(args.runs_dir, args.episodes)
+    if args.suite or args.cross:
+        if args.cross:
+            args.out = args.out or "results/cross_eval.csv"
+            jobs = build_cross([d for d in args.dirs if Path(d).is_dir()], args.episodes)
+        else:
+            args.out = args.out or "results/trained_eval.csv"
+            jobs = build_suite(args.runs_dir, args.episodes)
         print(f"{len(jobs)} ewaluacji po {args.episodes} epizodów...")
         with Pool(args.workers) as pool:
             rows = [r for r in pool.imap(_job, jobs) if r is not None]
@@ -139,6 +218,10 @@ def main():
             w.writeheader()
             w.writerows(rows)
         print(f"zapisano {args.out} ({len(rows)} wierszy)")
+        if args.cross:
+            summary = Path(args.out).with_name("cross_summary.md")
+            write_cross_summary(rows, summary)
+            print(f"zapisano {summary}")
         return
 
     overrides = {k: getattr(args, k) for k in ENV_KEYS}

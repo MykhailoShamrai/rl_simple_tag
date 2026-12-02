@@ -56,15 +56,23 @@ def command(run_dir, total, extra):
     return [PY, "ppo.py", "--run-dir", str(run_dir), "--total-steps", str(total)] + extra
 
 
-def run_pool(jobs, n_parallel, dry):
-    """jobs: lista (run_dir, cmd). Uruchamia po n_parallel naraz, logi -> run_dir/stdout.log."""
+def run_pool(jobs, n_parallel, dry, deadline=None):
+    """jobs: lista (run_dir, cmd). Uruchamia po n_parallel naraz, logi -> run_dir/stdout.log.
+
+    Po czasie `deadline` (time.time()) zatrzymuje treningi z zapisem checkpointu; zwraca True,
+    jeśli wszystkie się skończyły."""
     pending = list(jobs)
     if dry:
         for _, cmd in pending:
             print("  " + " ".join(cmd[1:]))
-        return
+        return True
     running = []
     while pending or running:
+        if deadline is not None and time.time() >= deadline:
+            print(f"{time.strftime('%H:%M:%S')} limit czasu – zatrzymuję {len(running)} treningów "
+                  f"(checkpointy), {len(pending)} nie wystartowało", flush=True)
+            stop_children()
+            return False
         while pending and len(running) < n_parallel:
             run_dir, cmd = pending.pop(0)
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -85,6 +93,22 @@ def run_pool(jobs, n_parallel, dry):
                                                         f"zob. {run_dir / 'stdout.log'}"
                 print(f"{time.strftime('%H:%M:%S')} koniec {run_dir.name}  "
                       f"{(time.time() - t0) / 60:.0f} min  {status}", flush=True)
+    return True
+
+
+def stop_children():
+    """SIGINT do działających treningów (każdy zapisuje checkpoint) i czekanie na nie."""
+    for p in children:
+        if p.poll() is None:
+            p.send_signal(signal.SIGINT)
+    for p in children:
+        p.wait()
+
+
+def on_stop_signal(signum, frame):
+    print("\nprzerwanie – czekam, aż treningi zapiszą checkpointy...", flush=True)
+    stop_children()
+    sys.exit(1)
 
 
 def last_eval(run_dir, key):
@@ -111,17 +135,8 @@ def main():
     root = Path(args.runs_dir)
     pred_total, prey_total = int(args.pred_steps), int(args.prey_steps)
 
-    def on_signal(signum, frame):
-        print("\nprzerwanie – czekam, aż treningi zapiszą checkpointy...", flush=True)
-        for p in children:
-            if p.poll() is None:
-                p.send_signal(signal.SIGINT)
-        for p in children:
-            p.wait()
-        sys.exit(1)
-
-    signal.signal(signal.SIGINT, on_signal)
-    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_stop_signal)
+    signal.signal(signal.SIGTERM, on_stop_signal)
 
     # ------------------------------------------------------------------ faza 1
     if args.phase in ("1", "all"):

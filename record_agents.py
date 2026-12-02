@@ -31,7 +31,7 @@ def main():
     ap.add_argument("--out", default="media/trained_agents.mp4")
     args = ap.parse_args()
 
-    pred, prey = load(args.pred), load(args.prey)
+    pred, prey = load(args.pred, "predator"), load(args.prey, "prey")
     kw = env_config(pred, prey, {"prey_speed": args.prey_speed})
     env = make_env(render_mode="rgb_array", **kw)
     adv_fn = random_policy if pred is None else pred.as_policy_fn(args.greedy)

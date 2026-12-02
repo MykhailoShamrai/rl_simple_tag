@@ -33,13 +33,14 @@ def describe(pred, prey):
     def name(pol):
         if pol is None:
             return "losowe"
-        return f"{pol.cfg.algo.upper()} ({pol.env_steps / 1e6:.1f} mln kroków)"
+        selfplay = " self-play" if pol.selfplay else ""
+        return f"{pol.cfg.algo.upper()}{selfplay} ({pol.env_steps / 1e6:.1f} mln kroków)"
     return f"drapieżniki: {name(pred)}", f"ofiara: {name(prey)}"
 
 
 class Side:
     def __init__(self, pred_spec, prey_spec, greedy):
-        self.pred, self.prey = load(pred_spec), load(prey_spec)
+        self.pred, self.prey = load(pred_spec, "predator"), load(prey_spec, "prey")
         self.adv_fn = random_policy if self.pred is None else self.pred.as_policy_fn(greedy)
         self.prey_fn = random_policy if self.prey is None else self.prey.as_policy_fn(greedy)
         self.lines = describe(self.pred, self.prey)

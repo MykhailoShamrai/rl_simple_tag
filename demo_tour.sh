@@ -8,6 +8,7 @@
 #   DEMO_ARGS="--greedy --fps 6" ./demo_tour.sh 1   # dodatkowe flagi demo.py dla każdego wariantu
 #
 # Warianty 3 i 11 używają checkpointów pośrednich z runs/ (nie ma ich w gicie) – gdy ich brak, są pomijane.
+# Warianty 13–16 (etap 3) używają modeli z runs_stage3/ (też poza gitem) – gdy ich brak, są pomijane.
 
 set -u
 cd "$(dirname "$0")"
@@ -20,6 +21,9 @@ PREY_M=$M/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
 PREY_I=$M/prey_ippo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
 RUN_PRED=runs/predator_mappo_adv3_spd1.0_s0
 RUN_PREY=runs/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
+S3=runs_stage3
+SP_PRED=$S3/selfplay_sim_ippo_adv3_spd1.0_s1                        # najlepsze drapieżniki (etap 3)
+SP_PREY=$S3/selfplay_sim_ippo_adv3_spd1.0_s0                        # najlepsza ofiara (etap 3)
 
 TITLES=(
   ""
@@ -35,6 +39,10 @@ TITLES=(
   "Ofiara IPPO vs ofiara MAPPO"
   "Postęp treningu ofiary: 0.5 mln kroków vs koniec (5 mln)"
   "Uogólnianie ofiary: drapieżniki z treningu (lewa) vs inne drapieżniki IPPO (prawa)"
+  "Etap 3: losowa ofiara vs ofiara z self-play równoczesnego, te same drapieżniki etapu 2"
+  "Etap 3: drapieżniki IPPO vs MAPPO, gdy każdy widzi tylko 2 najbliższych agentów"
+  "Etap 3: ofiara etapu 2 vs drapieżniki etapu 2 (lewa) i drapieżniki z self-play (prawa)"
+  "Etap 3: najlepsze drapieżniki vs najlepsza ofiara (self-play równoczesny, różne treningi)"
 )
 
 args_for() {
@@ -51,6 +59,10 @@ args_for() {
     10) echo "--left-pred $P --left-prey $PREY_I --right-pred $P --right-prey $PREY_M" ;;
     11) echo "--left-pred $P --left-prey $RUN_PREY/ckpt_500k.pt --right-pred $P --right-prey $RUN_PREY" ;;
     12) echo "--left-pred $P --left-prey $PREY_M --right-pred $M/predator_ippo_adv3_spd1.0_s0 --right-prey $PREY_M" ;;
+    13) echo "--left-pred $P --right-pred $P --right-prey $SP_PREY" ;;
+    14) echo "--left-pred $S3/predator_ippo_adv3_spd1.0_po2_s0 --right-pred $S3/predator_mappo_adv3_spd1.0_po2_s0" ;;
+    15) echo "--left-pred $P --left-prey $PREY_M --right-pred $SP_PRED --right-prey $PREY_M" ;;
+    16) echo "--left-pred $SP_PRED --left-prey $S3/selfplay_sim_mappo_adv3_spd1.0_s0" ;;
   esac
 }
 
@@ -71,6 +83,9 @@ for i in "${selected[@]}"; do
   a=$(args_for "$i")
   if [[ ($i == 3 && ! -d $RUN_PRED) || ($i == 11 && ! -d $RUN_PREY) ]]; then
     echo "[$i] pomijam – brak checkpointów pośrednich w runs/"; continue
+  fi
+  if [[ $i -ge 13 && ! -d $S3 ]]; then
+    echo "[$i] pomijam – brak modeli etapu 3 w $S3/"; continue
   fi
   echo
   echo "[$i/$N] ${TITLES[$i]}"
