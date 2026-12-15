@@ -1,14 +1,16 @@
 # Punkt kontrolny 3 – tekst do wygłoszenia i ściąga
 
 Prezentacja: `presentation/18-shamrai-prasek-pk3.pptx` (to samo w PDF: `presentation/18-shamrai-prasek-pk3.pdf`).
-11 slajdów, tylko etap 3. Tekst ma ok. 900 słów, czyli ok. 7 minut spokojnym tempem (z demo).
+9 slajdów, tylko etap 3. Demo nie ma własnego slajdu: po slajdzie 8 (Analiza i problemy) przełączamy się
+na terminal, a po demo wracamy do slajdu 9 (Wnioski). Tekst z demo to ok. 7 minut spokojnym tempem.
 Czas przy każdym slajdzie to orientacyjny limit.
 
 ## Przed prezentacją
 
 1. Uruchomić demo raz na próbę z katalogu projektu: `./demo_tour.sh 13` (zamknąć Esc).
    Warianty 13–16 potrzebują katalogu `runs_stage3/` – jest tylko na komputerze, na którym trenowaliśmy.
-2. Mieć otwarty terminal w katalogu projektu, żeby przy slajdzie 9 tylko wpisać komendę.
+2. Mieć otwarty terminal w katalogu projektu, z wpisaną już komendą `./demo_tour.sh 13 15 14`,
+   żeby po slajdzie 8 tylko nacisnąć Enter.
 
 Pokaz jest **powtarzalny**: demo zaczyna zawsze od seeda 10000, a polityka losuje akcje z generatora
 ustawionego tym seedem. Te same komendy dają za każdym razem dokładnie te same epizody. Liczby poniżej
@@ -29,15 +31,15 @@ Krótko o zadaniu. Simple Tag to gra w berka: trzy czerwone drapieżniki gonią 
 
 ### 3. Eksperymenty etapu 3 (0:55)
 
-Self-play sprawdziliśmy w czterech schematach. Równocześnie: obie drużyny uczą się w każdej iteracji – najprościej. Na zmianę co pół miliona kroków: drużyna, która się uczy, ma stałego przeciwnika, więc uczy się stabilniej. Na zmianę według wygranych: zamieniamy, gdy ucząca się drużyna wygrywa w 60 procentach. I na zmianę, ale od modeli z etapu 2 – to przedłużenie naszego wcześniejszego schematu. Osobno ograniczone widzenie: agent widzi jednego albo dwóch najbliższych agentów. Wtedy krytyk MAPPO dostaje prawdziwy stan gry, więc wie więcej niż agent. Każdy wariant to IPPO i MAPPO na trzech ziarnach, razem 48 treningów, około 400 milionów kroków, dwie noce na CPU.
+Self-play sprawdziliśmy w czterech schematach. Równocześnie: obie drużyny uczą się w każdej iteracji – najprościej. Na zmianę co pół miliona kroków: drużyna, która się uczy, ma stałego przeciwnika, więc uczy się stabilniej. Na zmianę według wygranych: zamieniamy, gdy ucząca się drużyna wygrywa w 60 procentach. I na zmianę, ale od modeli z etapu 2 – to przedłużenie naszego wcześniejszego schematu. Osobno ograniczone widzenie: każdy agent, także ofiara, widzi jednego albo dwóch najbliższych agentów. Wtedy krytyk MAPPO dostaje prawdziwy stan gry, więc wie więcej niż agent. Każdy wariant uczyliśmy IPPO i MAPPO na trzech ziarnach, stąd sześć treningów; przy ograniczonym widzeniu dochodzą dwie wartości k, stąd dwanaście.
 
-### 4. Diagnostyka self-play: wyścig zbrojeń (0:40)
+### 4. Diagnostyka self-play równoczesnego (0:40)
 
-Diagnostyka najlepszego schematu, self-play równoczesnego. Na początku szybciej uczą się drapieżniki: ich nagroda rośnie, a nagroda ofiary spada. Po około milionie kroków ofiara się uczy uciekać i trend się odwraca: nagroda ofiary rośnie, drapieżników spada. To normalne w self-play – obie strony stają się lepsze. Entropia, czyli losowość ruchów, u drapieżników spada do 0,25, a u ofiary zostaje wyższa, około 0,5 – trochę nieprzewidywalności pomaga uciekać. Strata krytyka MAPPO jest niższa niż IPPO: krytyk ze stanem całej gry lepiej przewiduje nagrody, ale gra drużyn jest podobna.
+Diagnostyka najlepszego schematu, self-play równoczesnego. Na początku szybciej uczą się drapieżniki: ich nagroda rośnie, a nagroda ofiary spada. Po około milionie kroków ofiara uczy się uciekać i trend się odwraca: nagroda ofiary rośnie, drapieżników spada. To normalne w self-play – obie strony stają się lepsze. Entropia mierzy losowość wyboru akcji. U drapieżników spada z 1,6 – czyli z zupełnie losowego wyboru z pięciu akcji – do 0,25, a u ofiary zostaje wyższa, około 0,5: trochę nieprzewidywalności pomaga uciekać. Strata krytyka MAPPO jest niższa niż IPPO: krytyk ze stanem całej gry lepiej przewiduje nagrody, ale gra drużyn jest podobna.
 
 ### 5. Self-play: równocześnie stabilnie, na zmianę w kółko (0:40)
 
-Tu postęp mierzony przeciw stałym przeciwnikom z etapu 2. Na dole po prawej: ofiara przeciw drapieżnikom z etapu 2. Ofiara z self-play równoczesnego, niebieska, schodzi do około 1,1 kolizji – lepiej niż ofiara z etapu 2, która uczyła się przeciw tym właśnie drapieżnikom. Schematy na zmianę cyklują, najlepiej widać to na fioletowej krzywej: drużyna, która się uczy, wykorzystuje zamrożonego przeciwnika, po zamianie role się odwracają i wynik wraca.
+Tu postęp mierzony przeciw stałym przeciwnikom z etapu 2. Na dole po prawej: ofiara przeciw drapieżnikom z etapu 2. Ofiara z self-play równoczesnego, niebieska, schodzi do około 1,1 kolizji – lepiej niż ofiara z etapu 2, która uczyła się przeciw tym właśnie drapieżnikom. Schematy na zmianę cyklują, najlepiej widać to na fioletowej krzywej. W nich drużyna uczy się tylko w swojej fazie i dopasowuje się do aktualnego, zamrożonego przeciwnika, a nie do modeli z etapu 2. Dlatego wynik przeciw stałym przeciwnikom raz rośnie, raz spada.
 
 ### 6. Turniej: najlepszy jest self-play równoczesny (0:35)
 
@@ -47,25 +49,21 @@ Na koniec turniej: każde drapieżniki przeciw każdej ofierze, po 300 epizodów
 
 Ograniczone widzenie. Przy pełnej obserwacji IPPO i MAPPO są równe, około 6,7 kolizji przeciw losowej ofierze. Gdy drapieżnik widzi tylko dwóch najbliższych agentów, MAPPO ma 3,8 kolizji, a IPPO 2,6 – o 43 procent więcej. Przy jednym sąsiedzie różnica jest mniejsza, ale w tę samą stronę, i tak samo w self-play z ograniczonym widzeniem. To pierwsze potwierdzenie hipotezy: wspólny krytyk pomaga, gdy pojedynczy agent ma za mało informacji.
 
-### 8. Analiza i problemy (0:45)
+### 8. Analiza i problemy (0:50)
 
-Najważniejsze obserwacje i problemy. Pierwsza: drapieżniki z etapu 2 to specjaliści – świetne na losową ofiarę, słabe na wyuczoną. Drapieżniki z self-play są odwrotnie: gorsze na losową, lepsze na każdą wyuczoną. Druga: self-play na zmianę cyklują, dlatego wybieramy równoczesny. Trzecia: wynik meczu wewnątrz treningu nie mierzy postępu, bo obie strony się zmieniają – dlatego mecze ze stałymi modelami i turniej. Czwarta: przy ograniczonym widzeniu mpe2 nie mówi agentowi, czy widzi ofiarę, czy drapieżnika. Stąd duży spadek wyników – to ograniczenie, które chcemy obejść w następnym etapie.
+Najważniejsze obserwacje i problemy. Pierwsza: modele z etapu 2 słabo uogólniają. Drapieżniki świetnie łapią losową ofiarę, ale wyuczone ofiary dużo słabiej. Drapieżniki z self-play są gorsze na losową, ale lepsze na każdą wyuczoną. Druga: self-play na zmianę cyklują, bo każda drużyna dopasowuje się do aktualnego przeciwnika – dlatego wybieramy równoczesny. Trzecia: wynik w samym treningu nie mówi, czy agent jest lepszy, bo przeciwnik też się poprawia. Nagroda drapieżników w treningu spada o połowę, a przeciw stałej ofierze z etapu 2 trzymają około 2,5 kolizji. Dlatego postęp mierzymy meczami ze stałymi modelami i turniejem. Czwarta: przy ograniczonym widzeniu agent widzi tylko najbliższych i nie dostaje informacji, kto jest kim – zdradza to tylko prędkość, podawana wyłącznie dla ofiary. Wyniki spadają z 6,7 do 3–4 kolizji. Chcemy to poprawić, dając agentowi pamięć: gdy ofiara zniknie z pola widzenia, drapieżnik będzie pamiętał, gdzie była. [Teraz przełączamy się na terminal: demo na żywo.]
 
-### 9. Demo na żywo (1:30)
+### Demo na żywo – bez slajdu, w terminalu (1:30)
 
-Teraz demo na żywo. Uruchamiamy nasz skrypt demo.py: dwie plansze obok siebie, te same pozycje startowe, na dole bieżąca średnia kolizji. Pokaz jest powtarzalny – te same ziarna dają za każdym razem ten sam przebieg. [Komentarz do każdego wariantu: w pliku z tekstem, sekcja Demo.]
+Teraz demo na żywo. Uruchamiamy nasz skrypt demo.py: dwie plansze obok siebie, te same pozycje startowe, na dole bieżąca średnia kolizji. Pokaz jest powtarzalny – te same ziarna dają za każdym razem ten sam przebieg. [Komenda: ./demo_tour.sh 13 15 14. Komentarz do każdego wariantu: sekcja Demo niżej.]
 
-### 10. Wnioski i plan dalszych badań (0:50)
+### 9. Wnioski i plan dalszych badań (0:50)
 
-Podsumowując. Najlepsza konfiguracja to self-play równoczesny: wygrywa turniej po obu stronach. Zakładany poziom osiągnęliśmy: drapieżniki są dużo lepsze od losowych, a wyuczona ofiara rzadko daje się złapać. Różne warianty dają różne zachowania i z punktu widzenia człowieka są sensowne – brakuje tylko okrążania ofiary. Hipoteza o przewadze MAPPO sprawdziła się na razie tylko przy ograniczonym widzeniu. Dlatego dalej chcemy: zmierzyć koordynację wprost, sprawdzić warianty, w których współpraca jest konieczna, ustabilizować self-play grą przeciw kilku starszym wersjom przeciwnika, a na koniec zbiór testowy, raport i kod.
-
-### 11. Dziękujemy
-
-Dziękujemy, chętnie odpowiemy na pytania.
+Podsumowując. Najlepsza konfiguracja to self-play równoczesny: wygrywa turniej po obu stronach. Zakładany poziom osiągnęliśmy: drapieżniki są dużo lepsze od losowych, a wyuczona ofiara rzadko daje się złapać. Różne warianty dają różne zachowania i z punktu widzenia człowieka są sensowne: drapieżniki gonią razem, a ofiara ucieka od grupy. Hipoteza o przewadze MAPPO sprawdziła się na razie tylko przy ograniczonym widzeniu. Dlatego dalej chcemy: zmierzyć koordynację wprost, sprawdzić warianty, w których współpraca jest konieczna, dać agentom pamięć przy ograniczonym widzeniu i ustabilizować self-play grą przeciw kilku starszym wersjom przeciwnika.
 
 ---
 
-## Demo (slajd 9) – komendy i co powiedzieć
+## Demo (bez slajdu, po slajdzie 8) – komendy i co powiedzieć
 
 Jedna komenda uruchamia trzy warianty po kolei (Esc zamyka okno i otwiera następny):
 
@@ -79,7 +77,7 @@ Albo każdy osobno, bezpośrednio przez `demo.py` (te same argumenty):
 P=models/predator_mappo_adv3_spd1.0_s1          # drapieżniki z etapu 2
 # 13: losowa vs wyuczona ofiara
 python demo.py --left-pred $P --right-pred $P --right-prey runs_stage3/selfplay_sim_ippo_adv3_spd1.0_s0
-# 15: specjalista vs generalista (ofiara z etapu 2)
+# 15: ofiara z etapu 2 przeciw drapieżnikom z etapu 2 i z self-play
 python demo.py --left-pred $P --left-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0 \
                --right-pred runs_stage3/selfplay_sim_ippo_adv3_spd1.0_s1 \
                --right-prey models/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
@@ -112,13 +110,13 @@ W wariancie 14 pierwsze dwa epizody wychodzą na remis: puścić co najmniej 6�
   jest szybsza, i często ucieka wzdłuż krawędzi planszy – czasem na chwilę poza nią, bo mała kara za brzeg jest
   tańsza niż złapanie. Na dole widać średnią: kilka kolizji po lewej, około jednej po prawej.”
 - **15** – „Teraz ofiara z etapu 2, która uczyła się właśnie przeciw drapieżnikom z lewej strony. Po prawej
-  drapieżniki z self-play, które tej ofiary nigdy nie widziały – a łapią ją ponad dwa razy częściej. To jest ten
-  generalista z turnieju.”
+  drapieżniki z self-play, które tej ofiary nigdy nie widziały – a łapią ją ponad dwa razy częściej. To ta słaba
+  generalizacja modeli z etapu 2: grają dobrze głównie przeciw temu, z kim się uczyły.”
 - **14** – „Na koniec ograniczone widzenie: każdy drapieżnik widzi tylko dwóch najbliższych agentów. Po lewej
-  IPPO, po prawej MAPPO. Widać drapieżnika, który nie ma ofiary w polu widzenia i błądzi. MAPPO łapie trochę
-  częściej – to mała różnica, dlatego wnioski opieramy na 500 epizodach, a nie na pokazie.”
-- Na pytania „czy strategia jest sensowna” – patrz slajd 10: pościg grupą i ucieczka wyglądają naturalnie,
-  ale drapieżniki nie okrążają ofiary, tylko gonią ją z jednej strony.
+  IPPO, po prawej MAPPO. Drapieżnik, który nie ma ofiary wśród dwóch najbliższych agentów, nie wie, gdzie
+  biec. MAPPO łapie trochę częściej – to mała różnica, dlatego wnioski opieramy na 500 epizodach, a nie
+  na pokazie.”
+- Po demo: Esc w ostatnim oknie i wracamy do prezentacji, slajd 9 (Wnioski).
 
 
 ---
@@ -185,6 +183,13 @@ Jak losowo agent wybiera ruch. Maksimum dla 5 akcji to ln 5 ≈ 1.6 (całkowicie
 znaczy, że agent prawie zawsze wybiera konkretną akcję. Bonus za entropię (0.01) nie pozwala jej spaść do zera
 za wcześnie.
 
+**Jak dokładnie liczycie entropię?**
+Aktor daje rozkład prawdopodobieństwa na 5 akcji (stój, lewo, prawo, dół, góra). Dla każdej próbki z danych
+liczymy entropię tego rozkładu, H = −Σ p·ln p (`Categorical.entropy()` w PyTorch). Uśredniamy po próbkach
+w minibatchu (wszystkie kroki i wszyscy agenci drużyny), potem po wszystkich minibatchach i epokach
+w iteracji – jedna liczba na iterację. Na wykresie: średnia krocząca z 40 iteracji, potem średnia ± std
+z 3 ziaren. 0.25 to mniej więcej 95% szans na jedną akcję, 0.5 to ok. 88%.
+
 **Dlaczego strata krytyka rośnie?**
 Na początku nagrody są małe (drapieżniki prawie nie łapią), więc łatwo je przewidzieć. Gdy agenci się uczą,
 nagrody rosną i są bardziej zmienne, więc błąd krytyka rośnie. Potem jest stały – trening się ustabilizował.
@@ -250,10 +255,39 @@ Nie, akcje są losowane z rozkładu aktora (tak samo jak w ewaluacji). Opcja `--
 najbardziej prawdopodobną akcję.
 
 **Czy drapieżniki otaczają ofiarę?**
-Na pokazie widać raczej wspólny pościg z jednej strony. Miarę okrążania (rozkład kątów drapieżników wokół
-ofiary) mamy w planie na etap końcowy.
+Tego jeszcze nie mierzyliśmy, więc nie chcemy zgadywać. Miara koordynacji (np. rozkład kątów drapieżników
+wokół ofiary, ilu drapieżników bierze udział w złapaniu) to pierwszy punkt planu.
 
 ### Etap 3: self-play i ograniczone widzenie
+
+**Skąd liczby treningów 6 i 12?**
+Każdy wariant: IPPO i MAPPO, każdy na 3 ziarnach, czyli 2 × 3 = 6. Przy ograniczonym widzeniu są jeszcze
+dwie wartości k (1 i 2), czyli 2 × 2 × 3 = 12. Razem 4 × 6 + 12 + 12 = 48 treningów. Kroki: 24 × 10 mln
++ 12 × 3 mln + 12 × 10 mln ≈ 400 mln.
+
+**Czy przy ograniczonym widzeniu ofiara też widzi mniej?**
+Tak. `num_agent_neighbors` to ustawienie środowiska, więc działa na wszystkich agentów. Ofiara widzi tylko
+k najbliższych drapieżników. W eksperymencie bez self-play ofiara jest losowa, więc to nie ma znaczenia;
+w self-play z ograniczonym widzeniu uczy się z takimi samymi ograniczeniami.
+
+**Dlaczego drapieżniki w schematach na zmianę oscylują, skoro cały czas się uczą?**
+Nie uczą się cały czas – tylko w swojej fazie, co druga faza. W fazie ofiary są zamrożone i ich wynik
+przeciw stałym przeciwnikom stoi w miejscu. W swojej fazie uczą się pokonać aktualną, zamrożoną ofiarę,
+a nie ofiarę z etapu 2. Każda kolejna wersja ofiary ucieka trochę inaczej, więc dopasowanie do niej
+raz pomaga, raz szkodzi przeciw ofierze z etapu 2. Przykład (start od modeli etapu 2, IPPO, ziarno 0):
+w jednej fazie drapieżników wynik spadł z 2.25 do 1.56, w innej wzrósł z 2.46 do 3.00. W self-play
+równoczesnym obie strony zmieniają się po trochu w każdej iteracji, więc krzywa jest gładka.
+
+**Jak obejść ograniczenie widzenia?**
+Uczciwie, bez dawania agentom dodatkowych informacji: pamięć. Na wejście aktora kilka ostatnich obserwacji
+albo sieć rekurencyjna (GRU), żeby drapieżnik pamiętał, gdzie była ofiara, gdy zniknie z pola widzenia.
+Agent nadal korzysta tylko z tego, co sam widział. To jest w planie.
+
+**A czemu nie dopisać do obserwacji, kto jest drapieżnikiem, a kto ofiarą?**
+Bo to zmieniałoby zadanie: mpe2 celowo nie podaje tej informacji, więc agent dostawałby więcej, niż przewiduje
+środowisko, i wyniki nie byłyby porównywalne. Część informacji i tak jest w obserwacji: prędkość jest podawana
+tylko dla ofiary, więc agent może się tego nauczyć sam. Krytyk MAPPO widzi pełny stan, ale tylko w treningu –
+przy grze aktor ma wyłącznie własną obserwację, więc to nie jest oszukiwanie.
 
 **Czym różni się self-play równoczesny od naprzemiennego?**
 Równocześnie: w każdej iteracji aktualizujemy obie drużyny na tych samych danych. Na zmianę: uczy się
@@ -274,8 +308,9 @@ były to sklejone obserwacje agentów – przy ograniczonym widzeniu nie zawiera
 
 **Dlaczego w diagnostyce nagroda drapieżników najpierw rośnie, a potem spada?**
 Drapieżniki uczą się szybciej i na początku łapią często. Potem ofiara uczy się uciekać i nagroda
-drapieżników spada, a ofiary rośnie. To nie jest pogorszenie drapieżników – przeciwnik jest coraz lepszy
-(przeciw stałym przeciwnikom drapieżniki nadal się poprawiają, slajd 5).
+drapieżników spada, a ofiary rośnie. To nie jest pogorszenie drapieżników – przeciwnik jest coraz lepszy.
+Przeciw stałej ofierze z etapu 2 drapieżniki dochodzą do ok. 2.5 kolizji w ciągu 2–3 mln kroków i potem
+trzymają ten poziom, choć nagroda w treningu spada z ok. 30 do 15.
 
 **Dlaczego entropia ofiary zostaje wyższa?**
 Ofierze opłaca się być trochę nieprzewidywalną – trudniej ją wtedy złapać. Drapieżnikom wystarcza biec
