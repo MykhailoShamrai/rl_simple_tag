@@ -10,6 +10,7 @@
 # Warianty 3 i 11 używają checkpointów pośrednich z runs/ (nie ma ich w gicie) – gdy ich brak, są pomijane.
 # Warianty 13–16 (etap 3) używają modeli z runs_stage3/ (też poza gitem) – gdy ich brak, są pomijane.
 # Warianty 17–22 (etap 4) używają modeli z runs_stage4/ (też poza gitem) – gdy ich brak, są pomijane.
+# W 17–22 wybrane są seedy o wyniku najbliższym średniej grupy (results/stage4), nie najlepsze.
 
 set -u
 cd "$(dirname "$0")"
@@ -48,7 +49,7 @@ TITLES=(
   "Etap 4: drapieżniki MAPPO widzą 1 najbliższego agenta – bez pamięci vs pamięć 4 obserwacji"
   "Etap 4: ofiara z self-play równoczesnego vs z puli przeciwników, te same drapieżniki"
   "Etap 4: self-play przy 2 i 4 drapieżnikach (MAPPO, drużyny z różnych seedów)"
-  "Etap 4: ofiara 1.5×: drapieżniki trenowane przy 1.0× (bez dotrenowania) vs trenowane przy 1.5×"
+  "Etap 4: ofiara 1.5× (wyuczona, etap 3): drapieżniki trenowane przy 1.0× (bez dotrenowania) vs trenowane przy 1.5×"
   "Etap 4: self-play z dwiema ofiarami (IPPO vs MAPPO, drużyny z różnych seedów)"
   "Etap 4: self-play bez przeszkód vs z 4 przeszkodami (MAPPO, drużyny z różnych seedów)"
 )
@@ -71,12 +72,12 @@ args_for() {
     14) echo "--left-pred $S3/predator_ippo_adv3_spd1.0_po2_s0 --right-pred $S3/predator_mappo_adv3_spd1.0_po2_s0" ;;
     15) echo "--left-pred $P --left-prey $PREY_M --right-pred $SP_PRED --right-prey $PREY_M" ;;
     16) echo "--left-pred $SP_PRED --left-prey $S3/selfplay_sim_mappo_adv3_spd1.0_s0" ;;
-    17) echo "--left-pred $S3/predator_mappo_adv3_spd1.0_po1_s0 --right-pred $S4/predator_mappo_adv3_spd1.0_po1_fs4_s0" ;;
+    17) echo "--left-pred $S3/predator_mappo_adv3_spd1.0_po1_s2 --right-pred $S4/predator_mappo_adv3_spd1.0_po1_fs4_s2" ;;
     18) echo "--left-pred $SP_PRED --left-prey $SP_PREY --right-pred $SP_PRED --right-prey $S4/selfplay_simpool50_ippo_adv3_spd1.0_s0" ;;
-    19) echo "--left-pred $S4/selfplay_sim_mappo_adv2_spd1.0_s0 --left-prey $S4/selfplay_sim_mappo_adv2_spd1.0_s1 --right-pred $S4/selfplay_sim_mappo_adv4_spd1.0_s0 --right-prey $S4/selfplay_sim_mappo_adv4_spd1.0_s1" ;;
-    20) echo "--left-pred $SP_PRED --right-pred $S4/selfplay_sim_ippo_adv3_spd1.5_s1 --prey-speed 1.5" ;;
-    21) echo "--left-pred $S4/selfplay_sim_ippo_adv3_spd1.0_good2_s0 --left-prey $S4/selfplay_sim_ippo_adv3_spd1.0_good2_s1 --right-pred $S4/selfplay_sim_mappo_adv3_spd1.0_good2_s0 --right-prey $S4/selfplay_sim_mappo_adv3_spd1.0_good2_s1" ;;
-    22) echo "--left-pred $S4/selfplay_sim_mappo_adv3_spd1.0_obs0_s0 --left-prey $S4/selfplay_sim_mappo_adv3_spd1.0_obs0_s1 --right-pred $S4/selfplay_sim_mappo_adv3_spd1.0_obs4_s0 --right-prey $S4/selfplay_sim_mappo_adv3_spd1.0_obs4_s1" ;;
+    19) echo "--left-pred $S4/selfplay_sim_mappo_adv2_spd1.0_s2 --left-prey $S4/selfplay_sim_mappo_adv2_spd1.0_s0 --right-pred $S4/selfplay_sim_mappo_adv4_spd1.0_s2 --right-prey $S4/selfplay_sim_mappo_adv4_spd1.0_s0" ;;
+    20) echo "--left-pred $SP_PRED --left-prey $SP_PREY --right-pred $S4/selfplay_sim_ippo_adv3_spd1.5_s2 --right-prey $SP_PREY --prey-speed 1.5" ;;
+    21) echo "--left-pred $S4/selfplay_sim_ippo_adv3_spd1.0_good2_s0 --left-prey $S4/selfplay_sim_ippo_adv3_spd1.0_good2_s1 --right-pred $S4/selfplay_sim_mappo_adv3_spd1.0_good2_s1 --right-prey $S4/selfplay_sim_mappo_adv3_spd1.0_good2_s2" ;;
+    22) echo "--left-pred $S4/selfplay_sim_mappo_adv3_spd1.0_obs0_s2 --left-prey $S4/selfplay_sim_mappo_adv3_spd1.0_obs0_s0 --right-pred $S4/selfplay_sim_mappo_adv3_spd1.0_obs4_s1 --right-prey $S4/selfplay_sim_mappo_adv3_spd1.0_obs4_s2" ;;
   esac
 }
 
