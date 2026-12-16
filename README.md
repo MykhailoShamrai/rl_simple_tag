@@ -114,6 +114,31 @@ python evaluate.py --pred $R --prey models/prey_mappo_adv3_spd1.0_vs-predator_ma
 python evaluate.py --cross --dirs models runs_stage3    # ręcznie, także w trakcie (bierze ukończone runy)
 ```
 
+## Etap 4 – ulepszenia, strategie, zmiany środowiska (`run_stage4.py`)
+
+Plan badań, hipotezy i definicje miar: [`docs/plan_etap4.md`](docs/plan_etap4.md).
+
+| Nowość | Flagi / skrypt | Co się dzieje |
+|---|---|---|
+| pamięć agenta | `ppo.py --frame-stack 4` | wejście aktora (i krytyka IPPO) to 4 ostatnie obserwacje agenta (`tag_utils.FrameStack`); na początku epizodu kopie pierwszej |
+| pula przeciwników | `ppo.py --team both --schedule simultaneous --opponent-pool 0.5` | w połowie środowisk jedna drużyna gra losową wcześniejszą wersją (kopie co `--pool-every` kroków); dane z tych środowisk uczą tylko drużynę grającą aktualną wersją |
+| zmienione środowiska | `--num-adversaries`, `--num-good`, `--num-obstacles`, `--prey-speed` | nazwy runów dostają `_good2`, `_obs0`, `_obs4`, `_fs4`, `simpool50` |
+| najlepsza odpowiedź | `ppo.py --team predator --opponent runs_stage3/selfplay_sim_..._s0` | nowa drużyna uczy się przeciw zamrożonej drużynie z self-play – miara podatności na wykorzystanie |
+| analiza strategii | `analyze_stage4.py` | miary zachowania i mapy pozycji drapieżników względem ofiary, uogólnianie na prędkość ofiary |
+| wykresy | `plot_stage4.py` | `results/stage4/*.png` + `summary.md` |
+
+```bash
+python run_stage4.py --dry-run          # postęp + szacowany czas (78 treningów, 324 mln kroków ≈ 15 h)
+python run_stage4.py --quick            # test całego potoku (~10 min, runs_quick4/)
+mkdir -p runs_stage4
+nohup systemd-inhibit --what=sleep:idle nice -n 5 python run_stage4.py --hours 22 >> runs_stage4/run.log 2>&1 &
+python run_stage4.py --analyze-only     # sama ewaluacja, analiza i wykresy (np. po przerwaniu)
+./demo_tour.sh 17 18 19 20 21 22        # pokaz etapu 4
+```
+
+`demo.py` pozwala teraz zestawić plansze z różnymi środowiskami (np. 2 vs 4 drapieżniki) i pokazuje
+zmiany środowiska w nagłówku planszy.
+
 ## Pokaz na żywo – gotowe warianty (`demo.py`)
 
 Dwie plansze obok siebie, **te same seedy** (identyczne pozycje startowe), pod planszami bieżąca

@@ -57,14 +57,16 @@ def command(run_dir, total, extra):
 
 
 def run_pool(jobs, n_parallel, dry, deadline=None):
-    """jobs: lista (run_dir, cmd). Uruchamia po n_parallel naraz, logi -> run_dir/stdout.log.
+    """jobs: lista (run_dir, cmd) albo (run_dir, cmd, plik) – wtedy trening startuje dopiero, gdy
+    `plik` istnieje (np. final.pt przeciwnika). Uruchamia po n_parallel naraz, logi ->
+    run_dir/stdout.log.
 
     Po czasie `deadline` (time.time()) zatrzymuje treningi z zapisem checkpointu; zwraca True,
     jeśli wszystkie się skończyły."""
     pending = list(jobs)
     if dry:
-        for _, cmd in pending:
-            print("  " + " ".join(cmd[1:]))
+        for job in pending:
+            print("  " + " ".join(job[1][1:]))
         return True
     running = []
     while pending or running:
@@ -73,8 +75,15 @@ def run_pool(jobs, n_parallel, dry, deadline=None):
                   f"(checkpointy), {len(pending)} nie wystartowało", flush=True)
             stop_children()
             return False
-        while pending and len(running) < n_parallel:
-            run_dir, cmd = pending.pop(0)
+        ready = [job for job in pending if len(job) < 3 or job[2].exists()]
+        if not ready and not running:
+            print(f"{len(pending)} treningów czeka na pliki, które nie powstaną: "
+                  f"{', '.join(str(job[2]) for job in pending)}", flush=True)
+            return False
+        while ready and len(running) < n_parallel:
+            job = ready.pop(0)
+            pending.remove(job)
+            run_dir, cmd = job[0], job[1]
             run_dir.mkdir(parents=True, exist_ok=True)
             log = open(run_dir / "stdout.log", "a")
             # osobna sesja: Ctrl+C w terminalu trafia tylko do tego skryptu, który przekazuje

@@ -49,6 +49,14 @@ class Side:
     def make(self, kw):
         self.kw = kw
         self.env = make_env(render_mode="rgb_array", **self.kw)
+        changes = [f"{kw['num_adversaries']} drap." if kw.get("num_adversaries", 3) != 3 else "",
+                   f"{kw['num_good']} ofiary" if kw.get("num_good", 1) != 1 else "",
+                   f"ofiara {kw['prey_speed']}×" if kw.get("prey_speed", 1.0) != 1.0 else "",
+                   f"{kw['num_obstacles']} przeszk." if kw.get("num_obstacles", 2) != 2 else "",
+                   f"widzi {kw['num_agent_neighbors']} najbl." if kw.get("num_agent_neighbors") else "",
+                   f"pamięć {kw['frame_stack']} obs." if kw.get("frame_stack", 1) > 1 else ""]
+        if any(changes):
+            self.lines = (self.lines[0], self.lines[1] + "  |  " + ", ".join(c for c in changes if c))
 
     def play(self, seed):
         frames, coll = [], []
@@ -77,14 +85,13 @@ def main():
     sides = [Side(args.left_pred, args.left_prey, args.greedy)]
     if args.right_pred:
         sides.append(Side(args.right_pred, args.right_prey, args.greedy))
-    # wspólna konfiguracja środowiska: z checkpointów (losowe polityki jej nie mają) + nadpisania
-    configs = {tuple(sorted(env_config(s.pred, s.prey, {}).items())) for s in sides} - {()}
-    if len(configs) > 1:
-        raise SystemExit(f"modele trenowane w różnych konfiguracjach środowiska: {configs}")
-    kw = dict(next(iter(configs), ()))
-    kw.update({k: v for k, v in overrides.items() if v is not None})
-    for s in sides:
-        s.make(kw)
+    # konfiguracja środowiska każdej planszy: z jej checkpointów + nadpisania; plansza z samymi
+    # losowymi politykami bierze konfigurację drugiej (np. losowe vs wyuczone przy 4 drapieżnikach)
+    side_configs = [env_config(s.pred, s.prey, {}) for s in sides]
+    fallback = next((kw for kw in side_configs if kw), {})
+    explicit = {k: v for k, v in overrides.items() if v is not None}
+    for s, kw in zip(sides, side_configs):
+        s.make({**(kw or fallback), **explicit})
 
     pygame.init()
     screen = pygame.display.set_mode((PANEL * len(sides), HEADER + PANEL + FOOTER))

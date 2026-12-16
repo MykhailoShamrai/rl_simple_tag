@@ -9,6 +9,7 @@
 #
 # Warianty 3 i 11 używają checkpointów pośrednich z runs/ (nie ma ich w gicie) – gdy ich brak, są pomijane.
 # Warianty 13–16 (etap 3) używają modeli z runs_stage3/ (też poza gitem) – gdy ich brak, są pomijane.
+# Warianty 17–22 (etap 4) używają modeli z runs_stage4/ (też poza gitem) – gdy ich brak, są pomijane.
 
 set -u
 cd "$(dirname "$0")"
@@ -24,6 +25,7 @@ RUN_PREY=runs/prey_mappo_adv3_spd1.0_vs-predator_mappo_adv3_spd1.0_s1_s0
 S3=runs_stage3
 SP_PRED=$S3/selfplay_sim_ippo_adv3_spd1.0_s1                        # najlepsze drapieżniki (etap 3)
 SP_PREY=$S3/selfplay_sim_ippo_adv3_spd1.0_s0                        # najlepsza ofiara (etap 3)
+S4=runs_stage4
 
 TITLES=(
   ""
@@ -43,6 +45,12 @@ TITLES=(
   "Etap 3: drapieżniki IPPO vs MAPPO, gdy każdy widzi tylko 2 najbliższych agentów"
   "Etap 3: ofiara etapu 2 vs drapieżniki etapu 2 (lewa) i drapieżniki z self-play (prawa)"
   "Etap 3: najlepsze drapieżniki vs najlepsza ofiara (self-play równoczesny, różne treningi)"
+  "Etap 4: drapieżniki MAPPO widzą 1 najbliższego agenta – bez pamięci vs pamięć 4 obserwacji"
+  "Etap 4: ofiara z self-play równoczesnego vs z puli przeciwników, te same drapieżniki"
+  "Etap 4: self-play przy 2 i 4 drapieżnikach (MAPPO, drużyny z różnych seedów)"
+  "Etap 4: ofiara 1.5×: drapieżniki trenowane przy 1.0× (bez dotrenowania) vs trenowane przy 1.5×"
+  "Etap 4: self-play z dwiema ofiarami (IPPO vs MAPPO, drużyny z różnych seedów)"
+  "Etap 4: self-play bez przeszkód vs z 4 przeszkodami (MAPPO, drużyny z różnych seedów)"
 )
 
 args_for() {
@@ -63,6 +71,12 @@ args_for() {
     14) echo "--left-pred $S3/predator_ippo_adv3_spd1.0_po2_s0 --right-pred $S3/predator_mappo_adv3_spd1.0_po2_s0" ;;
     15) echo "--left-pred $P --left-prey $PREY_M --right-pred $SP_PRED --right-prey $PREY_M" ;;
     16) echo "--left-pred $SP_PRED --left-prey $S3/selfplay_sim_mappo_adv3_spd1.0_s0" ;;
+    17) echo "--left-pred $S3/predator_mappo_adv3_spd1.0_po1_s0 --right-pred $S4/predator_mappo_adv3_spd1.0_po1_fs4_s0" ;;
+    18) echo "--left-pred $SP_PRED --left-prey $SP_PREY --right-pred $SP_PRED --right-prey $S4/selfplay_simpool50_ippo_adv3_spd1.0_s0" ;;
+    19) echo "--left-pred $S4/selfplay_sim_mappo_adv2_spd1.0_s0 --left-prey $S4/selfplay_sim_mappo_adv2_spd1.0_s1 --right-pred $S4/selfplay_sim_mappo_adv4_spd1.0_s0 --right-prey $S4/selfplay_sim_mappo_adv4_spd1.0_s1" ;;
+    20) echo "--left-pred $SP_PRED --right-pred $S4/selfplay_sim_ippo_adv3_spd1.5_s1 --prey-speed 1.5" ;;
+    21) echo "--left-pred $S4/selfplay_sim_ippo_adv3_spd1.0_good2_s0 --left-prey $S4/selfplay_sim_ippo_adv3_spd1.0_good2_s1 --right-pred $S4/selfplay_sim_mappo_adv3_spd1.0_good2_s0 --right-prey $S4/selfplay_sim_mappo_adv3_spd1.0_good2_s1" ;;
+    22) echo "--left-pred $S4/selfplay_sim_mappo_adv3_spd1.0_obs0_s0 --left-prey $S4/selfplay_sim_mappo_adv3_spd1.0_obs0_s1 --right-pred $S4/selfplay_sim_mappo_adv3_spd1.0_obs4_s0 --right-prey $S4/selfplay_sim_mappo_adv3_spd1.0_obs4_s1" ;;
   esac
 }
 
@@ -86,6 +100,9 @@ for i in "${selected[@]}"; do
   fi
   if [[ $i -ge 13 && ! -d $S3 ]]; then
     echo "[$i] pomijam – brak modeli etapu 3 w $S3/"; continue
+  fi
+  if [[ $i -ge 17 && ! -d $S4 ]]; then
+    echo "[$i] pomijam – brak modeli etapu 4 w $S4/"; continue
   fi
   echo
   echo "[$i/$N] ${TITLES[$i]}"

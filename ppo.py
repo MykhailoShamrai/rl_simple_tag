@@ -21,8 +21,14 @@ Tryby (--team):
                      drużyna wygrywa ≥ --switch-win epizodów (średnia z --switch-window iteracji;
                      wygrana drapieżników = złapanie), z ograniczeniem --min/--max-phase-steps.
 
+      --opponent-pool p  (tylko simultaneous) w części p środowisk jedna z drużyn gra losową
+                     wcześniejszą wersją z puli (kopie aktorów co --pool-every kroków), a dane
+                     z tych środowisk uczą tylko drużynę, która gra aktualną wersją; połowa takich
+                     środowisk to stara ofiara, połowa – stare drapieżniki.
+
 Częściowa obserwowalność: --num-agent-neighbors k (agent widzi tylko k najbliższych agentów),
 --num-landmark-neighbors k (k najbliższych przeszkód); 0 = pełna obserwowalność.
+Pamięć: --frame-stack n – wejście aktora i krytyka IPPO to n ostatnich obserwacji agenta.
 
 Przykłady:
     # nowy trening drapieżników (MAPPO) przeciw losowej ofierze
@@ -71,7 +77,7 @@ from tag_utils import make_env, random_policy, run_episode
 
 TEAMS = ("predator", "prey")
 ENV_KEYS = ("num_adversaries", "num_good", "num_obstacles", "max_cycles", "prey_speed",
-            "num_agent_neighbors", "num_landmark_neighbors")
+            "num_agent_neighbors", "num_landmark_neighbors", "frame_stack")
 STAT_KEYS = ("pg_loss", "v_loss", "entropy", "approx_kl", "clipfrac", "explained_var")
 EVAL_KEYS = ("adv_return", "prey_return", "collisions", "caught", "first_catch", "mean_min_dist",
              "out_steps")
@@ -100,6 +106,8 @@ class Config:
     ref_prey: str = ""
     init_pred: str = ""               # start z checkpointu (aktor + krytyk) zamiast od zera
     init_prey: str = ""
+    opponent_pool: float = 0.0        # simultaneous: część środowisk z przeciwnikiem z puli
+    pool_every: int = 500_000         # co tyle kroków kopie obu aktorów trafiają do puli
     # środowisko
     num_adversaries: int = 3
     num_good: int = 1
@@ -108,6 +116,7 @@ class Config:
     prey_speed: float = 1.0
     num_agent_neighbors: int = 0      # 0 = pełna obserwowalność
     num_landmark_neighbors: int = 0
+    frame_stack: int = 1              # pamięć agenta: tyle ostatnich obserwacji na wejściu
     # PPO
     critic_state: str = "world"       # MAPPO: world | obs
     n_envs: int = 16
@@ -331,6 +340,14 @@ class Trainer:
         self.refs = {team: frozen_policy(path, team, cfg)
                      for team, path in (("predator", cfg.ref_pred), ("prey", cfg.ref_prey)) if path}
 
+        # pula przeciwników: past_envs[team] = środowiska, w których `team` gra wersją z puli
+        self.pool = {team: [] for team in TEAMS}
+        self.pool_actor = {team: Actor(lr.obs_dim, lr.K, self.n_actions, cfg.hidden)
+                           for team, lr in self.learners.items()} if cfg.opponent_pool else {}
+        n_past = round(cfg.n_envs * cfg.opponent_pool / 2)
+        self.past_envs = {"prey": np.arange(cfg.n_envs - 2 * n_past, cfg.n_envs - n_past),
+                          "predator": np.arange(cfg.n_envs - n_past, cfg.n_envs)}
+
         self.iteration, self.env_steps, self.resets = 0, 0, 0
         self.best_eval = -np.inf
         self.phase_team, self.phase_idx, self.phase_start = "predator", 0, 0
@@ -368,6 +385,7 @@ class Trainer:
                     best_eval=self.best_eval,
                     phase=dict(team=self.phase_team, idx=self.phase_idx, start=self.phase_start,
                                catch=self.phase_catch),
+                    pool=self.pool,
                     np_rng=self.rng.bit_generator.state, torch_rng=torch.get_rng_state())
 
     def save(self, name):
@@ -386,6 +404,7 @@ class Trainer:
             ph = ck["phase"]
             self.phase_team, self.phase_idx, self.phase_start = ph["team"], ph["idx"], ph["start"]
             self.phase_catch = ph["catch"]
+        self.pool = ck.get("pool", self.pool)
         self.rng.bit_generator.state = ck["np_rng"]
         torch.set_rng_state(ck["torch_rng"])
         # usuń z logów wiersze zapisane po tym checkpoincie (np. po twardym przerwaniu)
@@ -443,6 +462,9 @@ class Trainer:
                           ("act", ()), ("logp", ()), ("val", ()), ("rew", ()), ("done", ()),
                           ("final_val", ())]}
         pred0 = self.names["predator"][0]
+        for team, pool_actor in self.pool_actor.items():
+            if self.pool[team]:
+                pool_actor.load_state_dict(self.pool[team][self.rng.integers(len(self.pool[team]))])
 
         for t in range(T):
             states = np.stack(state_list)
@@ -456,6 +478,11 @@ class Trainer:
                         act = dist.sample()
                         logp = dist.log_prob(act).numpy()
                     act = act.numpy()
+                    if self.pool[team]:
+                        past = self.past_envs[team]
+                        with torch.no_grad():
+                            past_logits = self.pool_actor[team](torch.as_tensor(a_in[past]))
+                            act[past] = Categorical(logits=past_logits).sample().numpy()
                     if team in updating:
                         c_in = critic_input(c.algo, tobs, states)
                         b = buf[team]
@@ -515,6 +542,9 @@ class Trainer:
                 gae = delta + c.gamma * c.gae_lambda * (1.0 - done) * gae
                 adv[t] = gae
             b["adv"], b["ret"] = adv, adv + b["val"]
+            if self.pool[team]:
+                own_envs = np.setdiff1d(np.arange(N), self.past_envs[team])
+                buf[team] = {k: v[:, own_envs] for k, v in b.items()}
         return buf
 
     # ---------------------------------------------------------------- aktualizacja PPO
@@ -613,6 +643,7 @@ class Trainer:
         if self.iteration == 0:
             self._append_csv("eval.csv", self._do_eval(t_start))   # punkt startowy krzywej
         next_snapshot = (self.env_steps // c.snapshot_every + 1) * c.snapshot_every
+        next_pool = (self.env_steps // c.pool_every + 1) * c.pool_every
 
         while self.env_steps < c.total_steps and not self.stop_requested:
             t0 = time.time()
@@ -641,6 +672,8 @@ class Trainer:
                     row.update({f"{team}_{k}": stats[team][k] if team in stats else ""
                                 for k in STAT_KEYS})
             row["fps"] = round(c.rollout_len * c.n_envs / (time.time() - t0))
+            if c.opponent_pool:
+                row["pool_size"] = len(self.pool["predator"])
             for k in finished:
                 finished[k] = []
             self._append_csv("log.csv", row)
@@ -692,6 +725,11 @@ class Trainer:
             if self.env_steps >= next_snapshot:
                 self.save(f"ckpt_{next_snapshot // 1000}k.pt")
                 next_snapshot += c.snapshot_every
+            if c.opponent_pool and self.env_steps >= next_pool:
+                for team, learner in self.learners.items():
+                    self.pool[team].append({k: v.clone()
+                                            for k, v in learner.actor.state_dict().items()})
+                next_pool += c.pool_every
 
         self.save("latest.pt")
         if self.env_steps >= c.total_steps:
@@ -710,7 +748,7 @@ class Trainer:
 def schedule_label(cfg: Config):
     """Harmonogram self-play: sim | alt<N>k (zmiana co N tys. kroków) | altwin (wg wygranych)."""
     if cfg.schedule == "simultaneous":
-        return "sim"
+        return f"simpool{round(100 * cfg.opponent_pool)}" if cfg.opponent_pool else "sim"
     return f"alt{cfg.switch_every // 1000}k" if cfg.switch_every else "altwin"
 
 
@@ -720,6 +758,12 @@ def default_run_name(cfg: Config):
         env += f"_po{cfg.num_agent_neighbors}"
     if cfg.num_landmark_neighbors:
         env += f"_lm{cfg.num_landmark_neighbors}"
+    if cfg.num_good != 1:
+        env += f"_good{cfg.num_good}"
+    if cfg.num_obstacles != 2:
+        env += f"_obs{cfg.num_obstacles}"
+    if cfg.frame_stack > 1:
+        env += f"_fs{cfg.frame_stack}"
     if cfg.init_pred or cfg.init_prey:
         env += "_init"
     if cfg.team == "both":
@@ -766,6 +810,8 @@ def main():
     if cfg.schedule not in ("simultaneous", "alternating") or cfg.critic_state not in ("world",
                                                                                         "obs"):
         ap.error("--schedule simultaneous|alternating, --critic-state world|obs")
+    if cfg.opponent_pool and (cfg.team != "both" or cfg.schedule != "simultaneous"):
+        ap.error("--opponent-pool działa tylko w self-play równoczesnym")
     if cfg.team == "both" and cfg.opponent != "random":
         ap.error("w self-play przeciwnikiem jest druga ucząca się drużyna; stałych przeciwników "
                  "do ewaluacji okresowej podaj przez --ref-pred / --ref-prey")

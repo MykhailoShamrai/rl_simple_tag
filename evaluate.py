@@ -151,10 +151,12 @@ def build_cross(dirs, episodes):
 
 
 def markdown_table(df):
-    header = [df.index.name or ""] + [str(c) for c in df.columns]
+    header = [name or "" for name in df.index.names] + [str(c) for c in df.columns]
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for idx, row in df.iterrows():
-        cells = [str(idx)] + ["" if pd.isna(v) else f"{v:.2f}" for v in row]
+        cells = [str(i) for i in (idx if isinstance(idx, tuple) else (idx,))]
+        cells += ["" if pd.isna(v) else f"{v:.2f}" if isinstance(v, (int, float)) else str(v)
+                  for v in row]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 

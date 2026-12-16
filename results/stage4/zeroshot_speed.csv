@@ -1,0 +1,193 @@
+group,trained_speed,opponent,prey_speed,seed,collisions,caught
+seq IPPO,1.0,random,0.5,0,9.64,0.975
+seq IPPO,1.0,random,0.5,1,9.54,0.98
+seq IPPO,1.0,random,0.5,2,9.25,0.975
+seq IPPO,1.0,random,0.75,0,8.075,0.975
+seq IPPO,1.0,random,0.75,1,8.065,0.965
+seq IPPO,1.0,random,0.75,2,7.765,0.96
+seq IPPO,1.0,random,1.0,0,6.895,0.96
+seq IPPO,1.0,random,1.0,1,6.735,0.95
+seq IPPO,1.0,random,1.0,2,6.575,0.96
+seq IPPO,1.0,random,1.25,0,5.72,0.935
+seq IPPO,1.0,random,1.25,1,5.595,0.925
+seq IPPO,1.0,random,1.25,2,5.595,0.93
+seq IPPO,1.0,random,1.5,0,5.01,0.885
+seq IPPO,1.0,random,1.5,1,4.895,0.88
+seq IPPO,1.0,random,1.5,2,4.7,0.875
+seq IPPO,1.0,sp-sim IPPO,0.5,0,6.86,0.95
+seq IPPO,1.0,sp-sim IPPO,0.5,1,7.13,0.955
+seq IPPO,1.0,sp-sim IPPO,0.5,2,6.53,0.93
+seq IPPO,1.0,sp-sim IPPO,0.75,0,2.625,0.695
+seq IPPO,1.0,sp-sim IPPO,0.75,1,2.715,0.705
+seq IPPO,1.0,sp-sim IPPO,0.75,2,2.545,0.725
+seq IPPO,1.0,sp-sim IPPO,1.0,0,1.165,0.495
+seq IPPO,1.0,sp-sim IPPO,1.0,1,1.145,0.465
+seq IPPO,1.0,sp-sim IPPO,1.0,2,1.165,0.49
+seq IPPO,1.0,sp-sim IPPO,1.25,0,0.725,0.335
+seq IPPO,1.0,sp-sim IPPO,1.25,1,0.79,0.365
+seq IPPO,1.0,sp-sim IPPO,1.25,2,0.78,0.37
+seq IPPO,1.0,sp-sim IPPO,1.5,0,0.56,0.32
+seq IPPO,1.0,sp-sim IPPO,1.5,1,0.565,0.29
+seq IPPO,1.0,sp-sim IPPO,1.5,2,0.635,0.32
+seq MAPPO,1.0,random,0.5,0,9.62,0.99
+seq MAPPO,1.0,random,0.5,1,9.86,0.975
+seq MAPPO,1.0,random,0.5,2,9.695,0.98
+seq MAPPO,1.0,random,0.75,0,7.825,0.98
+seq MAPPO,1.0,random,0.75,1,7.965,0.97
+seq MAPPO,1.0,random,0.75,2,8.24,0.96
+seq MAPPO,1.0,random,1.0,0,6.76,0.965
+seq MAPPO,1.0,random,1.0,1,6.935,0.96
+seq MAPPO,1.0,random,1.0,2,6.915,0.95
+seq MAPPO,1.0,random,1.25,0,5.83,0.95
+seq MAPPO,1.0,random,1.25,1,5.975,0.935
+seq MAPPO,1.0,random,1.25,2,5.975,0.94
+seq MAPPO,1.0,random,1.5,0,4.83,0.89
+seq MAPPO,1.0,random,1.5,1,4.575,0.88
+seq MAPPO,1.0,random,1.5,2,4.985,0.9
+seq MAPPO,1.0,sp-sim IPPO,0.5,0,7.065,0.945
+seq MAPPO,1.0,sp-sim IPPO,0.5,1,7.5,0.94
+seq MAPPO,1.0,sp-sim IPPO,0.5,2,6.985,0.94
+seq MAPPO,1.0,sp-sim IPPO,0.75,0,3.0,0.72
+seq MAPPO,1.0,sp-sim IPPO,0.75,1,2.775,0.7
+seq MAPPO,1.0,sp-sim IPPO,0.75,2,2.555,0.665
+seq MAPPO,1.0,sp-sim IPPO,1.0,0,1.26,0.49
+seq MAPPO,1.0,sp-sim IPPO,1.0,1,1.215,0.46
+seq MAPPO,1.0,sp-sim IPPO,1.0,2,1.285,0.495
+seq MAPPO,1.0,sp-sim IPPO,1.25,0,0.8,0.38
+seq MAPPO,1.0,sp-sim IPPO,1.25,1,0.715,0.325
+seq MAPPO,1.0,sp-sim IPPO,1.25,2,0.78,0.395
+seq MAPPO,1.0,sp-sim IPPO,1.5,0,0.58,0.31
+seq MAPPO,1.0,sp-sim IPPO,1.5,1,0.495,0.27
+seq MAPPO,1.0,sp-sim IPPO,1.5,2,0.6,0.32
+sp-sim IPPO,1.0,random,0.5,0,6.055,0.945
+sp-sim IPPO,1.0,random,0.5,1,6.565,0.96
+sp-sim IPPO,1.0,random,0.5,2,6.16,0.945
+sp-sim IPPO,1.0,random,0.75,0,5.19,0.925
+sp-sim IPPO,1.0,random,0.75,1,5.67,0.95
+sp-sim IPPO,1.0,random,0.75,2,5.33,0.94
+sp-sim IPPO,1.0,random,1.0,0,4.82,0.88
+sp-sim IPPO,1.0,random,1.0,1,4.885,0.92
+sp-sim IPPO,1.0,random,1.0,2,4.66,0.9
+sp-sim IPPO,1.0,random,1.25,0,4.155,0.87
+sp-sim IPPO,1.0,random,1.25,1,4.6,0.895
+sp-sim IPPO,1.0,random,1.25,2,4.25,0.88
+sp-sim IPPO,1.0,random,1.5,0,3.65,0.83
+sp-sim IPPO,1.0,random,1.5,1,3.735,0.835
+sp-sim IPPO,1.0,random,1.5,2,3.65,0.845
+sp-sim IPPO,1.0,sp-sim IPPO,0.5,0,4.805,0.88
+sp-sim IPPO,1.0,sp-sim IPPO,0.5,1,5.1,0.895
+sp-sim IPPO,1.0,sp-sim IPPO,0.5,2,4.98,0.895
+sp-sim IPPO,1.0,sp-sim IPPO,0.75,0,2.84,0.715
+sp-sim IPPO,1.0,sp-sim IPPO,0.75,1,3.035,0.76
+sp-sim IPPO,1.0,sp-sim IPPO,0.75,2,2.865,0.74
+sp-sim IPPO,1.0,sp-sim IPPO,1.0,0,1.44,0.55
+sp-sim IPPO,1.0,sp-sim IPPO,1.0,1,1.66,0.59
+sp-sim IPPO,1.0,sp-sim IPPO,1.0,2,1.555,0.585
+sp-sim IPPO,1.0,sp-sim IPPO,1.25,0,1.03,0.425
+sp-sim IPPO,1.0,sp-sim IPPO,1.25,1,1.115,0.485
+sp-sim IPPO,1.0,sp-sim IPPO,1.25,2,0.94,0.43
+sp-sim IPPO,1.0,sp-sim IPPO,1.5,0,0.705,0.36
+sp-sim IPPO,1.0,sp-sim IPPO,1.5,1,0.78,0.375
+sp-sim IPPO,1.0,sp-sim IPPO,1.5,2,0.775,0.41
+sp-sim IPPO (trening 1.5×),1.5,random,1.5,0,3.25,0.795
+sp-sim IPPO (trening 1.5×),1.5,random,1.5,1,3.445,0.805
+sp-sim IPPO (trening 1.5×),1.5,random,1.5,2,3.315,0.805
+sp-sim IPPO (trening 1.5×),1.5,sp-sim IPPO,1.5,0,0.615,0.32
+sp-sim IPPO (trening 1.5×),1.5,sp-sim IPPO,1.5,1,0.535,0.275
+sp-sim IPPO (trening 1.5×),1.5,sp-sim IPPO,1.5,2,0.59,0.32
+sp-sim MAPPO,1.0,random,0.5,0,7.045,0.955
+sp-sim MAPPO,1.0,random,0.5,1,5.82,0.94
+sp-sim MAPPO,1.0,random,0.5,2,6.835,0.96
+sp-sim MAPPO,1.0,random,0.75,0,5.87,0.945
+sp-sim MAPPO,1.0,random,0.75,1,5.185,0.93
+sp-sim MAPPO,1.0,random,0.75,2,6.0,0.935
+sp-sim MAPPO,1.0,random,1.0,0,5.325,0.93
+sp-sim MAPPO,1.0,random,1.0,1,4.66,0.9
+sp-sim MAPPO,1.0,random,1.0,2,5.0,0.91
+sp-sim MAPPO,1.0,random,1.25,0,4.635,0.9
+sp-sim MAPPO,1.0,random,1.25,1,4.25,0.855
+sp-sim MAPPO,1.0,random,1.25,2,4.76,0.885
+sp-sim MAPPO,1.0,random,1.5,0,3.975,0.85
+sp-sim MAPPO,1.0,random,1.5,1,3.605,0.815
+sp-sim MAPPO,1.0,random,1.5,2,3.825,0.84
+sp-sim MAPPO,1.0,sp-sim IPPO,0.5,0,5.105,0.89
+sp-sim MAPPO,1.0,sp-sim IPPO,0.5,1,4.73,0.87
+sp-sim MAPPO,1.0,sp-sim IPPO,0.5,2,4.995,0.875
+sp-sim MAPPO,1.0,sp-sim IPPO,0.75,0,2.71,0.7
+sp-sim MAPPO,1.0,sp-sim IPPO,0.75,1,2.715,0.7
+sp-sim MAPPO,1.0,sp-sim IPPO,0.75,2,2.905,0.71
+sp-sim MAPPO,1.0,sp-sim IPPO,1.0,0,1.43,0.59
+sp-sim MAPPO,1.0,sp-sim IPPO,1.0,1,1.48,0.535
+sp-sim MAPPO,1.0,sp-sim IPPO,1.0,2,1.41,0.5
+sp-sim MAPPO,1.0,sp-sim IPPO,1.25,0,0.92,0.445
+sp-sim MAPPO,1.0,sp-sim IPPO,1.25,1,1.035,0.42
+sp-sim MAPPO,1.0,sp-sim IPPO,1.25,2,1.025,0.415
+sp-sim MAPPO,1.0,sp-sim IPPO,1.5,0,0.635,0.32
+sp-sim MAPPO,1.0,sp-sim IPPO,1.5,1,0.62,0.345
+sp-sim MAPPO,1.0,sp-sim IPPO,1.5,2,0.64,0.345
+sp-sim MAPPO (trening 1.5×),1.5,random,1.5,0,3.145,0.805
+sp-sim MAPPO (trening 1.5×),1.5,random,1.5,1,3.5,0.8
+sp-sim MAPPO (trening 1.5×),1.5,random,1.5,2,3.415,0.845
+sp-sim MAPPO (trening 1.5×),1.5,sp-sim IPPO,1.5,0,0.455,0.265
+sp-sim MAPPO (trening 1.5×),1.5,sp-sim IPPO,1.5,1,0.62,0.34
+sp-sim MAPPO (trening 1.5×),1.5,sp-sim IPPO,1.5,2,0.475,0.26
+sp-simpool50 IPPO,1.0,random,0.5,0,6.25,0.95
+sp-simpool50 IPPO,1.0,random,0.5,1,6.055,0.94
+sp-simpool50 IPPO,1.0,random,0.5,2,5.765,0.935
+sp-simpool50 IPPO,1.0,random,0.75,0,5.775,0.93
+sp-simpool50 IPPO,1.0,random,0.75,1,5.315,0.93
+sp-simpool50 IPPO,1.0,random,0.75,2,5.345,0.925
+sp-simpool50 IPPO,1.0,random,1.0,0,4.83,0.925
+sp-simpool50 IPPO,1.0,random,1.0,1,4.805,0.93
+sp-simpool50 IPPO,1.0,random,1.0,2,4.565,0.885
+sp-simpool50 IPPO,1.0,random,1.25,0,4.545,0.915
+sp-simpool50 IPPO,1.0,random,1.25,1,4.245,0.86
+sp-simpool50 IPPO,1.0,random,1.25,2,3.925,0.845
+sp-simpool50 IPPO,1.0,random,1.5,0,3.965,0.86
+sp-simpool50 IPPO,1.0,random,1.5,1,3.465,0.85
+sp-simpool50 IPPO,1.0,random,1.5,2,3.43,0.82
+sp-simpool50 IPPO,1.0,sp-sim IPPO,0.5,0,4.555,0.845
+sp-simpool50 IPPO,1.0,sp-sim IPPO,0.5,1,4.775,0.895
+sp-simpool50 IPPO,1.0,sp-sim IPPO,0.5,2,4.15,0.815
+sp-simpool50 IPPO,1.0,sp-sim IPPO,0.75,0,2.625,0.72
+sp-simpool50 IPPO,1.0,sp-sim IPPO,0.75,1,2.395,0.69
+sp-simpool50 IPPO,1.0,sp-sim IPPO,0.75,2,2.465,0.645
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.0,0,1.555,0.555
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.0,1,1.315,0.495
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.0,2,1.365,0.46
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.25,0,0.905,0.425
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.25,1,0.815,0.365
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.25,2,0.995,0.445
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.5,0,0.5,0.295
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.5,1,0.68,0.35
+sp-simpool50 IPPO,1.0,sp-sim IPPO,1.5,2,0.645,0.31
+sp-simpool50 MAPPO,1.0,random,0.5,0,6.465,0.945
+sp-simpool50 MAPPO,1.0,random,0.5,1,6.76,0.95
+sp-simpool50 MAPPO,1.0,random,0.5,2,6.995,0.99
+sp-simpool50 MAPPO,1.0,random,0.75,0,5.845,0.93
+sp-simpool50 MAPPO,1.0,random,0.75,1,5.925,0.94
+sp-simpool50 MAPPO,1.0,random,0.75,2,5.94,0.955
+sp-simpool50 MAPPO,1.0,random,1.0,0,5.165,0.915
+sp-simpool50 MAPPO,1.0,random,1.0,1,5.205,0.925
+sp-simpool50 MAPPO,1.0,random,1.0,2,5.165,0.935
+sp-simpool50 MAPPO,1.0,random,1.25,0,4.44,0.9
+sp-simpool50 MAPPO,1.0,random,1.25,1,4.635,0.875
+sp-simpool50 MAPPO,1.0,random,1.25,2,4.43,0.9
+sp-simpool50 MAPPO,1.0,random,1.5,0,3.895,0.84
+sp-simpool50 MAPPO,1.0,random,1.5,1,3.935,0.86
+sp-simpool50 MAPPO,1.0,random,1.5,2,3.515,0.855
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,0.5,0,4.7,0.875
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,0.5,1,5.33,0.9
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,0.5,2,4.84,0.88
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,0.75,0,2.46,0.69
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,0.75,1,2.67,0.705
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,0.75,2,2.625,0.71
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.0,0,1.06,0.415
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.0,1,1.36,0.505
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.0,2,1.395,0.525
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.25,0,0.78,0.35
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.25,1,0.945,0.42
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.25,2,1.0,0.43
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.5,0,0.515,0.285
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.5,1,0.67,0.345
+sp-simpool50 MAPPO,1.0,sp-sim IPPO,1.5,2,0.785,0.37

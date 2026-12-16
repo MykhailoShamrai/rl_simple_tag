@@ -29,3 +29,10 @@ results_quick3/
 
 # Wytrenowane modele udostępniane w repo (kopie final.pt z runs/)
 !models/*/final.pt
+
+# Etap 4 (run_stage4.py) i jego test --quick
+runs_stage4/
+runs_stage4_br/
+runs_quick4/
+runs_quick4_br/
+results_quick4/
